@@ -1,0 +1,15 @@
+services:
+  postgres-acampamento:
+    image: postgres:16-alpine
+    container_name: acampamento-postgres
+    environment:
+      POSTGRES_DB: acampamento_saas
+      POSTGRES_USER: acampa_user
+      POSTGRES_PASSWORD: acampa_secret_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata_acampamento:/var/lib/postgresql/data
+
+volumes:
+  pgdata_acampamento:
