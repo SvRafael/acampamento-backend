@@ -5,12 +5,12 @@ import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -21,6 +21,13 @@ import java.util.UUID;
 @AllArgsConstructor
 @Builder
 public class Campista {
+
+    public record MedicamentoContinuo(
+            String nome,
+            String manha,
+            String tarde,
+            String noite
+    ) implements Serializable {}
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -98,7 +105,7 @@ public class Campista {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "medicamentos_continuos", nullable = false)
     @Builder.Default
-    private List> medicamentosContinuos = new ArrayList<>();
+    private List<MedicamentoContinuo> medicamentosContinuos = new ArrayList<>();
 
     @Column(name = "uso_imagem_aceito", nullable = false)
     @Builder.Default
