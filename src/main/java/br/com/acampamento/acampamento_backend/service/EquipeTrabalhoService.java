@@ -42,6 +42,12 @@ public class EquipeTrabalhoService {
             throw new IllegalStateException("Não é possível alterar equipe de uma edição encerrada.");
         }
 
+        if (!edicao.getParoquia().isAcessoEscritaLiberado()) {
+            throw new IllegalStateException(
+                "O período de teste gratuito de 5 dias encerrou. Ative sua assinatura em Configurações > Plano & Assinatura SaaS para continuar."
+            );
+        }
+
         Pessoa pessoa = pessoaRepository.findById(req.pessoaId())
                 .orElseThrow(() -> new IllegalArgumentException("Servo não encontrado no Passaporte Único."));
 
@@ -54,6 +60,8 @@ public class EquipeTrabalhoService {
                         .edicao(edicao)
                         .pessoa(pessoa)
                         .valorPago(BigDecimal.ZERO)
+                        .tamanhoCamisetaTema("NAO_COMPRAR")
+                        .tamanhoCamisetaServir("NAO_COMPRAR")
                         .build());
 
         if (req.equipeAlocada() != null) {
@@ -65,6 +73,20 @@ public class EquipeTrabalhoService {
         if (req.indisponibilidadeDatas() != null) {
             inscricao.setIndisponibilidadeDatas(new ArrayList<>(req.indisponibilidadeDatas()));
         }
+
+        if (req.tamanhoCamisetaTema() != null) {
+            inscricao.setTamanhoCamisetaTema(normalizarCamiseta(req.tamanhoCamisetaTema()));
+        } else if (inscricao.getTamanhoCamisetaTema() == null) {
+            inscricao.setTamanhoCamisetaTema("NAO_COMPRAR");
+        }
+
+        if (req.tamanhoCamisetaServir() != null) {
+            inscricao.setTamanhoCamisetaServir(normalizarCamiseta(req.tamanhoCamisetaServir()));
+        } else if (inscricao.getTamanhoCamisetaServir() == null) {
+            inscricao.setTamanhoCamisetaServir("NAO_COMPRAR");
+        }
+
+        inscricao.recalcularValorTotalDevido();
 
         InscricaoEquipe salva = inscricaoEquipeRepository.save(inscricao);
         List<Campista> campistasEdicao = campistaRepository.findByEdicaoIdOrderByNumeroInscricaoAsc(edicao.getId());
@@ -96,6 +118,15 @@ public class EquipeTrabalhoService {
         if (req.indisponibilidadeDatas() != null) {
             inscricao.setIndisponibilidadeDatas(new ArrayList<>(req.indisponibilidadeDatas()));
         }
+        if (req.tamanhoCamisetaTema() != null) {
+            inscricao.setTamanhoCamisetaTema(normalizarCamiseta(req.tamanhoCamisetaTema()));
+        }
+        if (req.tamanhoCamisetaServir() != null) {
+            inscricao.setTamanhoCamisetaServir(normalizarCamiseta(req.tamanhoCamisetaServir()));
+        }
+
+        inscricao.recalcularValorTotalDevido();
+
         if (req.valorPago() != null) {
             inscricao.setValorPago(req.valorPago());
         }
@@ -126,12 +157,26 @@ public class EquipeTrabalhoService {
         Map<String, String> presencas = new HashMap<>(
                 inscricao.getPresencas() != null ? inscricao.getPresencas() : Map.of()
         );
-        presencas.put(req.nomeFormacao(), req.status().toUpperCase());
+
+        String statusLimpo = req.status() != null ? req.status().trim().toUpperCase() : "";
+        if (statusLimpo.isEmpty() || "PENDENTE".equals(statusLimpo) || "LIMPAR".equals(statusLimpo)) {
+            presencas.remove(req.nomeFormacao());
+        } else {
+            presencas.put(req.nomeFormacao(), statusLimpo);
+        }
+
         inscricao.setPresencas(presencas);
 
         InscricaoEquipe salva = inscricaoEquipeRepository.save(inscricao);
         List<Campista> campistasEdicao = campistaRepository.findByEdicaoIdOrderByNumeroInscricaoAsc(edicao.getId());
         return toResponse(salva, edicao, campistasEdicao);
+    }
+
+    private String normalizarCamiseta(String tamanho) {
+        if (tamanho == null || tamanho.isBlank()) {
+            return "NAO_COMPRAR";
+        }
+        return tamanho.trim().toUpperCase();
     }
 
     private InscricaoEquipe buscarInscricaoDoTenant(UUID inscricaoId) {
@@ -156,9 +201,8 @@ public class EquipeTrabalhoService {
 
         ElegibilidadeDto elegibilidade = elegibilidadeService.validar(
                 edicao.getParoquia().getId(),
-                pessoa.getModalidadeNivelMaximo(),
-                edicao.getModalidadeCodigo(),
-                pessoa.getConcluiuCasais()
+                pessoa.getModalidadesConcluidas(),
+                edicao.getModalidadeCodigo()
         );
 
         String nomeServoLower = pessoa.getNomeCompleto().toLowerCase();
@@ -174,9 +218,13 @@ public class EquipeTrabalhoService {
         int limiteFaltas = edicao.getLimiteFaltas() != null ? edicao.getLimiteFaltas() : 2;
         boolean estouroFaltas = faltasNaoJustificadas >= limiteFaltas;
 
+        BigDecimal devido = ie.getValorTotalDevido() != null
+                ? ie.getValorTotalDevido()
+                : ie.recalcularValorTotalDevido();
         BigDecimal pago = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
-        BigDecimal taxa = edicao.getTaxaEquipe() != null ? edicao.getTaxaEquipe() : BigDecimal.ZERO;
-        String statusPagamento = pago.compareTo(taxa) >= 0
+        BigDecimal restante = devido.subtract(pago).max(BigDecimal.ZERO);
+
+        String statusPagamento = pago.compareTo(devido) >= 0
                 ? "PAGO"
                 : pago.compareTo(BigDecimal.ZERO) > 0 ? "PARCIAL" : "PENDENTE";
 
@@ -191,7 +239,11 @@ public class EquipeTrabalhoService {
                 ie.getQualOutroAcampamento(),
                 ie.getIndisponibilidadeDatas(),
                 ie.getPresencas(),
+                ie.getTamanhoCamisetaTema() != null ? ie.getTamanhoCamisetaTema() : "NAO_COMPRAR",
+                ie.getTamanhoCamisetaServir() != null ? ie.getTamanhoCamisetaServir() : "NAO_COMPRAR",
+                devido,
                 pago,
+                restante,
                 elegibilidade,
                 temFilhoCampista,
                 faltasNaoJustificadas,

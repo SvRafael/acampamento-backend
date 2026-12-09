@@ -61,8 +61,13 @@ public class PassaporteService {
         pessoa.setAlergias(req.alergias());
         if (req.sacramentos() != null) pessoa.setSacramentos(new ArrayList<>(req.sacramentos()));
         if (req.cursosSantoAndre() != null) pessoa.setCursosSantoAndre(new ArrayList<>(req.cursosSantoAndre()));
-        if (req.modalidadeNivelMaximo() != null) pessoa.setModalidadeNivelMaximo(req.modalidadeNivelMaximo());
-        if (req.concluiuCasais() != null) pessoa.setConcluiuCasais(req.concluiuCasais());
+
+        if (req.id() != null) {
+            pessoa.definirModalidadesConcluidas(req.modalidadesConcluidas());
+        } else if (req.modalidadesConcluidas() != null) {
+            req.modalidadesConcluidas().forEach(pessoa::adicionarModalidadeConcluida);
+        }
+
         if (req.historicoEquipes() != null) pessoa.setHistoricoEquipesLegado(new ArrayList<>(req.historicoEquipes()));
         pessoa.setTalentos(req.talentos());
 
@@ -84,6 +89,10 @@ public class PassaporteService {
     public PessoaResponse toResponse(Pessoa pessoa, UUID paroquiaReferenciaId) {
         HistoricoCompletoDto historico = montarHistoricoCompleto(pessoa, paroquiaReferenciaId);
 
+        List<String> modalidadesConcluidas = pessoa.getModalidadesConcluidas() != null
+                ? List.copyOf(pessoa.getModalidadesConcluidas())
+                : List.of();
+
         return new PessoaResponse(
                 pessoa.getId(),
                 CpfUtils.formatarCpf(pessoa.getCpf()),
@@ -98,8 +107,7 @@ public class PassaporteService {
                 pessoa.getAlergias(),
                 pessoa.getSacramentos(),
                 pessoa.getCursosSantoAndre(),
-                pessoa.getModalidadeNivelMaximo(),
-                pessoa.getConcluiuCasais(),
+                modalidadesConcluidas,
                 pessoa.getHistoricoEquipesLegado(),
                 pessoa.getTalentos(),
                 pessoa.getUsoImagemAceito(),

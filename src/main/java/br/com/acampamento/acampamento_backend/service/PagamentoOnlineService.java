@@ -40,11 +40,13 @@ public class PagamentoOnlineService {
 
         List<ItemInscricaoPagamentoDto> resultados = new ArrayList<>();
 
-        // 1. Verifica inscrição como Equipe de Trabalho
+        // 1. Verifica inscrição como Equipe de Trabalho (Taxa + Camisetas selecionadas)
         pessoaRepository.findByCpf(cpfLimpo).ifPresent(pessoa ->
                 inscricaoEquipeRepository.findByEdicaoIdAndPessoaId(edicao.getId(), pessoa.getId())
                         .ifPresent(ie -> {
-                            BigDecimal total = edicao.getTaxaEquipe() != null ? edicao.getTaxaEquipe() : BigDecimal.ZERO;
+                            BigDecimal total = ie.getValorTotalDevido() != null
+                                    ? ie.getValorTotalDevido()
+                                    : ie.recalcularValorTotalDevido();
                             BigDecimal pago = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
                             BigDecimal restante = total.subtract(pago).max(BigDecimal.ZERO);
 
@@ -57,6 +59,17 @@ public class PagamentoOnlineService {
                                                 ie.getEquipeAlocada())
                                         .map(EquipeConfig::getNome)
                                         .orElse(ie.getEquipeAlocada());
+                            }
+
+                            List<String> camisetasEscolhidas = new ArrayList<>();
+                            if (InscricaoEquipe.comprouCamiseta(ie.getTamanhoCamisetaTema())) {
+                                camisetasEscolhidas.add("Camiseta Tema (" + ie.getTamanhoCamisetaTema() + ")");
+                            }
+                            if (InscricaoEquipe.comprouCamiseta(ie.getTamanhoCamisetaServir())) {
+                                camisetasEscolhidas.add("Camiseta Servir (" + ie.getTamanhoCamisetaServir() + ")");
+                            }
+                            if (!camisetasEscolhidas.isEmpty()) {
+                                detalheEquipe = detalheEquipe + " • " + String.join(", ", camisetasEscolhidas);
                             }
 
                             resultados.add(new ItemInscricaoPagamentoDto(
@@ -137,10 +150,6 @@ public class PagamentoOnlineService {
         return montarComprovante(transacao, saldoAtual);
     }
 
-    /**
-     * Endpoint idempotente chamado pelo gateway (Asaas / Mercado Pago / PagBank).
-     * Se o mesmo gatewayTxId chegar duas vezes, a segunda chamada apenas retorna o comprovante sem duplicar o saldo.
-     */
     @Transactional
     public ComprovantePagamentoResponse processarWebhook(WebhookPagamentoRequest req) {
         PagamentoOnline transacao = pagamentoOnlineRepository.findByGatewayTxId(req.gatewayTxId().trim())
@@ -183,7 +192,9 @@ public class PagamentoOnlineService {
             InscricaoEquipe ie = inscricaoEquipeRepository.findById(transacao.getRegistroId())
                     .orElseThrow(() -> new IllegalArgumentException("Inscrição de equipe não encontrada."));
 
-            BigDecimal totalTaxa = edicao.getTaxaEquipe() != null ? edicao.getTaxaEquipe() : BigDecimal.ZERO;
+            BigDecimal totalTaxa = ie.getValorTotalDevido() != null
+                    ? ie.getValorTotalDevido()
+                    : ie.recalcularValorTotalDevido();
             BigDecimal atual = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
             BigDecimal novoPago = atual.add(valorAdd).min(totalTaxa);
 
@@ -218,7 +229,9 @@ public class PagamentoOnlineService {
         if (tipo == TipoInscricaoPagamento.EQUIPE) {
             InscricaoEquipe ie = inscricaoEquipeRepository.findById(registroId)
                     .orElseThrow(() -> new IllegalArgumentException("Inscrição de equipe não encontrada."));
-            BigDecimal total = edicao.getTaxaEquipe() != null ? edicao.getTaxaEquipe() : BigDecimal.ZERO;
+            BigDecimal total = ie.getValorTotalDevido() != null
+                    ? ie.getValorTotalDevido()
+                    : ie.recalcularValorTotalDevido();
             BigDecimal pago = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
             return new SaldoAtualizadoDto(pago, total.subtract(pago).max(BigDecimal.ZERO), calcularStatusPagamento(pago, total));
         } else {

@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +47,12 @@ public class EdicaoService {
         Paroquia paroquia = paroquiaRepository.findById(tenantContext.getParoquiaId())
                 .orElseThrow(() -> new IllegalStateException("Paróquia não encontrada."));
 
+        if (!paroquia.isAcessoEscritaLiberado()) {
+            throw new IllegalStateException(
+                "O período de teste gratuito de 5 dias encerrou. Ative sua assinatura em Configurações > Plano & Assinatura SaaS para continuar."
+            );
+        }
+
         Edicao nova = Edicao.builder()
                 .paroquia(paroquia)
                 .modalidadeCodigo(tenantContext.getModalidadeCodigo())
@@ -55,6 +62,8 @@ public class EdicaoService {
                 .dataFim(req.dataFim())
                 .taxaCampista(req.taxaCampista())
                 .taxaEquipe(req.taxaEquipe())
+                .valorCamisetaTema(req.valorCamisetaTema() != null ? req.valorCamisetaTema() : BigDecimal.ZERO)
+                .valorCamisetaServir(req.valorCamisetaServir() != null ? req.valorCamisetaServir() : BigDecimal.ZERO)
                 .limiteFaltas(req.limiteFaltas() != null ? req.limiteFaltas() : 2)
                 .status(req.status() != null ? req.status() : StatusEdicao.INSCRICOES_ABERTAS)
                 .datasFormacoes(req.datasFormacoes() != null ? new ArrayList<>(req.datasFormacoes()) : new ArrayList<>())
@@ -76,6 +85,8 @@ public class EdicaoService {
         edicao.setDataFim(req.dataFim());
         edicao.setTaxaCampista(req.taxaCampista());
         edicao.setTaxaEquipe(req.taxaEquipe());
+        edicao.setValorCamisetaTema(req.valorCamisetaTema() != null ? req.valorCamisetaTema() : BigDecimal.ZERO);
+        edicao.setValorCamisetaServir(req.valorCamisetaServir() != null ? req.valorCamisetaServir() : BigDecimal.ZERO);
         if (req.limiteFaltas() != null) edicao.setLimiteFaltas(req.limiteFaltas());
         if (req.status() != null) edicao.setStatus(req.status());
         if (req.datasFormacoes() != null) {
@@ -128,10 +139,7 @@ public class EdicaoService {
                                 .dataAceiteTermos(Instant.now())
                                 .build());
 
-                pessoa.setModalidadeNivelMaximo(edicao.getModalidadeCodigo());
-                if ("ACAMPA_CASAIS".equalsIgnoreCase(edicao.getModalidadeCodigo())) {
-                    pessoa.setConcluiuCasais(true);
-                }
+                pessoa.adicionarModalidadeConcluida(edicao.getModalidadeCodigo());
                 pessoa.getParoquiasVinculadas().add(paroquia);
                 pessoaRepository.save(pessoa);
                 promovidos++;
@@ -166,6 +174,8 @@ public class EdicaoService {
                 ed.getDataFim(),
                 ed.getTaxaCampista(),
                 ed.getTaxaEquipe(),
+                ed.getValorCamisetaTema() != null ? ed.getValorCamisetaTema() : BigDecimal.ZERO,
+                ed.getValorCamisetaServir() != null ? ed.getValorCamisetaServir() : BigDecimal.ZERO,
                 ed.getLimiteFaltas(),
                 ed.getStatus(),
                 ed.getDatasFormacoes(),

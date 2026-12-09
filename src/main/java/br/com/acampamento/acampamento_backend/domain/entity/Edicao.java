@@ -53,6 +53,14 @@ public class Edicao {
     @Builder.Default
     private BigDecimal taxaEquipe = BigDecimal.ZERO;
 
+    @Column(name = "valor_camiseta_tema", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal valorCamisetaTema = BigDecimal.ZERO;
+
+    @Column(name = "valor_camiseta_servir", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal valorCamisetaServir = BigDecimal.ZERO;
+
     @Column(name = "limite_faltas", nullable = false)
     @Builder.Default
     private Integer limiteFaltas = 2;
@@ -76,5 +84,7 @@ public class Edicao {
     @PrePersist
     void prePersist() {
         if (criadoEm == null) criadoEm = Instant.now();
+        if (valorCamisetaTema == null) valorCamisetaTema = BigDecimal.ZERO;
+        if (valorCamisetaServir == null) valorCamisetaServir = BigDecimal.ZERO;
     }
 }

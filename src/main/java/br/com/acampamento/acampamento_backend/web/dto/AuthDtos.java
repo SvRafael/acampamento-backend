@@ -1,6 +1,8 @@
 package br.com.acampamento.acampamento_backend.web.dto;
 
+import br.com.acampamento.acampamento_backend.domain.enums.CicloCobrancaSaas;
 import br.com.acampamento.acampamento_backend.domain.enums.PlanoSaas;
+import br.com.acampamento.acampamento_backend.domain.enums.StatusAssinaturaSaas;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -21,6 +23,7 @@ public class AuthDtos {
             String novaParoquiaNome,
             String novaParoquiaCidade,
             PlanoSaas planoSelecionado,
+            CicloCobrancaSaas cicloCobranca,
             @NotBlank String nomeFrente,
             String requisitoCodigo,
             String descricaoFrente,
@@ -38,7 +41,9 @@ public class AuthDtos {
             String paroquiaNome,
             String modalidadeAtiva,
             PlanoSaas plano,
-            Integer limiteFrentes
+            Integer limiteFrentes,
+            StatusAssinaturaSaas statusAssinatura,
+            long diasRestantesTrial
     ) {}
 
     public record ModalidadeResumoDto(

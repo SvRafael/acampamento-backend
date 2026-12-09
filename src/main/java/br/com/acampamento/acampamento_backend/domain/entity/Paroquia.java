@@ -1,10 +1,16 @@
 package br.com.acampamento.acampamento_backend.domain.entity;
 
+import br.com.acampamento.acampamento_backend.domain.enums.CicloCobrancaSaas;
 import br.com.acampamento.acampamento_backend.domain.enums.PlanoSaas;
+import br.com.acampamento.acampamento_backend.domain.enums.StatusAssinaturaSaas;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -20,56 +26,136 @@ public class Paroquia {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false, length = 160)
+    @Column(nullable = false)
     private String nome;
 
-    @Column(nullable = false, length = 100)
+    @Column(nullable = false)
     private String cidade;
 
-    @Column(length = 120)
-    private String diocese;
-
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 30)
+    @Column(nullable = false, length = 40)
     @Builder.Default
     private PlanoSaas plano = PlanoSaas.PAROQUIA_COMPLETA;
 
     @Column(name = "limite_frentes")
     private Integer limiteFrentes;
 
-    @Column(name = "gateway_pagamento", length = 30)
-    @Builder.Default
-    private String gatewayPagamento = "ASAAS";
+    // ==================== ASSINATURA SAAS (PARÓQUIA -> PLATAFORMA) ====================
 
-    @Column(name = "chave_pix", length = 160)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status_assinatura", length = 30)
+    @Builder.Default
+    private StatusAssinaturaSaas statusAssinatura = StatusAssinaturaSaas.TRIAL;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ciclo_cobranca", length = 20)
+    @Builder.Default
+    private CicloCobrancaSaas cicloCobranca = CicloCobrancaSaas.ANUAL;
+
+    @Column(name = "trial_inicio_em")
+    private Instant trialInicioEm;
+
+    @Column(name = "trial_expira_em")
+    private Instant trialExpiraEm;
+
+    @Column(name = "assinatura_valida_ate")
+    private Instant assinaturaValidaAte;
+
+    @Column(name = "saas_customer_id", length = 100)
+    private String saasCustomerId;
+
+    @Column(name = "saas_subscription_id", length = 100)
+    private String saasSubscriptionId;
+
+    // ==================== RECEBIMENTO DA PARÓQUIA (CAMPISTAS/EQUIPE -> PARÓQUIA) ====================
+
+    @Column(length = 40)
+    @Builder.Default
+    private String gateway = "PIX_MANUAL";
+
+    @Column(name = "chave_pix", length = 120)
     private String chavePix;
 
-    @Column(name = "gateway_api_token")
-    private String gatewayApiToken;
+    @Column(name = "api_token", length = 255)
+    private String apiToken;
 
-    @Column(name = "repassar_taxa_cartao", nullable = false)
+    @Column(name = "max_parcelas_cartao")
     @Builder.Default
-    private Boolean repassarTaxaCartao = true;
+    private Integer maxParcelasCartao = 3;
 
-    @Column(name = "max_parcelas_cartao", nullable = false)
+    @Column(name = "repassar_taxa_cartao")
     @Builder.Default
-    private Integer maxParcelasCartao = 6;
+    private Boolean repassarTaxaCartao = false;
 
-    @Column(name = "criado_em", nullable = false, updatable = false)
+    @Builder.Default
+    @OneToMany(mappedBy = "paroquia", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ModalidadeParoquia> frentes = new ArrayList<>();
+
+    @Column(name = "criado_em", updatable = false)
     private Instant criadoEm;
 
-    @Column(name = "atualizado_em", nullable = false)
+    @Column(name = "atualizado_em")
     private Instant atualizadoEm;
 
     @PrePersist
-    void prePersist() {
+    public void prePersist() {
         Instant agora = Instant.now();
-        if (criadoEm == null) criadoEm = agora;
-        if (atualizadoEm == null) atualizadoEm = agora;
+        this.criadoEm = agora;
+        this.atualizadoEm = agora;
+        if (this.statusAssinatura == null) {
+            iniciarTrialDe5Dias();
+        }
     }
 
     @PreUpdate
-    void preUpdate() {
-        atualizadoEm = Instant.now();
+    public void preUpdate() {
+        this.atualizadoEm = Instant.now();
+    }
+
+    // ==================== ALIASES DE COMPATIBILIDADE ====================
+
+    public String getGatewayPagamento() {
+        return this.gateway;
+    }
+
+    public void setGatewayPagamento(String gatewayPagamento) {
+        this.gateway = gatewayPagamento;
+    }
+
+    public String getGatewayApiToken() {
+        return this.apiToken;
+    }
+
+    public void setGatewayApiToken(String gatewayApiToken) {
+        this.apiToken = gatewayApiToken;
+    }
+
+    // ==================== MÉTODOS DE DOMÍNIO DO TRIAL / ASSINATURA ====================
+
+    public void iniciarTrialDe5Dias() {
+        Instant agora = Instant.now();
+        this.statusAssinatura = StatusAssinaturaSaas.TRIAL;
+        this.trialInicioEm = agora;
+        this.trialExpiraEm = agora.plus(5, ChronoUnit.DAYS);
+    }
+
+    public boolean isAcessoEscritaLiberado() {
+        Instant agora = Instant.now();
+        if (this.statusAssinatura == StatusAssinaturaSaas.ATIVA) {
+            return this.assinaturaValidaAte == null || agora.isBefore(this.assinaturaValidaAte);
+        }
+        if (this.statusAssinatura == StatusAssinaturaSaas.TRIAL) {
+            return this.trialExpiraEm != null && agora.isBefore(this.trialExpiraEm);
+        }
+        return false;
+    }
+
+    public long getDiasRestantesTrial() {
+        if (this.statusAssinatura != StatusAssinaturaSaas.TRIAL || this.trialExpiraEm == null) {
+            return 0L;
+        }
+        long segundosRestantes = Duration.between(Instant.now(), this.trialExpiraEm).getSeconds();
+        if (segundosRestantes <= 0) return 0L;
+        return (long) Math.ceil(segundosRestantes / 86400.0);
     }
 }

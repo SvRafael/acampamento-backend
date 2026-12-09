@@ -1,21 +1,22 @@
 package br.com.acampamento.acampamento_backend.service;
 
 import br.com.acampamento.acampamento_backend.domain.entity.ModalidadeParoquia;
+import br.com.acampamento.acampamento_backend.domain.entity.Pessoa;
 import br.com.acampamento.acampamento_backend.domain.repository.ModalidadeParoquiaRepository;
 import br.com.acampamento.acampamento_backend.web.dto.AcampamentoDtos.ElegibilidadeDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class ElegibilidadeService {
 
-    private final ModalidadeParoquiaRepository modalidadeRepository;
+    private final ModalidadeParoquiaRepository modalidadeParoquiaRepository;
 
-    // Hierarquia padrão de caminhada:
-    // Mirim (1) < FAC (2) < JOAM (3) < Juvenil (4) == Sênior (4)
     private static final Map<String, Integer> RANK_PADRAO = Map.of(
             "MIRIM", 1,
             "FAC", 2,
@@ -26,90 +27,83 @@ public class ElegibilidadeService {
 
     public ElegibilidadeDto validar(
             UUID paroquiaId,
-            String modalidadeConcluidaServo,
-            String modalidadeAlvoEdicao,
-            Boolean concluiuCasais
+            List<String> modalidadesConcluidas,
+            String modalidadeAlvo
     ) {
-        if (modalidadeAlvoEdicao == null || modalidadeAlvoEdicao.isBlank()) {
+        List<ModalidadeParoquia> frentesParoquia = paroquiaId != null
+                ? modalidadeParoquiaRepository.findByParoquiaIdOrderByCriadoEmAsc(paroquiaId)
+                : List.of();
+
+        return validarComFrentes(modalidadesConcluidas, modalidadeAlvo, frentesParoquia);
+    }
+
+    public ElegibilidadeDto validar(
+            Pessoa pessoa,
+            String modalidadeAlvo,
+            List<ModalidadeParoquia> frentesParoquia
+    ) {
+        List<String> concluidas = pessoa != null ? pessoa.getModalidadesConcluidas() : List.of();
+        return validarComFrentes(concluidas, modalidadeAlvo, frentesParoquia);
+    }
+
+    private ElegibilidadeDto validarComFrentes(
+            List<String> modalidadesConcluidas,
+            String modalidadeAlvo,
+            List<ModalidadeParoquia> frentesParoquia
+    ) {
+        if (modalidadeAlvo == null || modalidadeAlvo.isBlank()) {
             return new ElegibilidadeDto(true, "Apto");
         }
 
-        List<ModalidadeParoquia> modalidades =
-                modalidadeRepository.findByParoquiaIdOrderByCriadoEmAsc(paroquiaId);
+        List<ModalidadeParoquia> frentes = frentesParoquia != null ? frentesParoquia : List.of();
+        String alvoUpper = modalidadeAlvo.trim().toUpperCase();
 
-        Map<String, ModalidadeParoquia> mapa = new HashMap<>();
-        for (ModalidadeParoquia m : modalidades) {
-            mapa.put(m.getCodigo().toUpperCase(), m);
-        }
+        ModalidadeParoquia alvo = frentes.stream()
+                .filter(f -> f.getCodigo() != null && f.getCodigo().equalsIgnoreCase(alvoUpper))
+                .findFirst()
+                .orElse(null);
 
-        String alvoUpper = modalidadeAlvoEdicao.toUpperCase();
-        ModalidadeParoquia alvo = mapa.get(alvoUpper);
-
-        // Sem pré-requisito definido (ex: Mirim, Acampa de Casais, Acampa 2 ou liberado manualmente)
         if (alvo == null || alvo.getRequisitoCodigo() == null || alvo.getRequisitoCodigo().isBlank()) {
             return new ElegibilidadeDto(true, "Apto");
         }
 
-        String reqUpper = alvo.getRequisitoCodigo().toUpperCase();
+        String reqUpper = alvo.getRequisitoCodigo().trim().toUpperCase();
+        String nomeReq = frentes.stream()
+                .filter(f -> f.getCodigo() != null && f.getCodigo().equalsIgnoreCase(reqUpper))
+                .map(ModalidadeParoquia::getLabel)
+                .findFirst()
+                .orElse(reqUpper);
 
-        // Caso a direção configure manualmente a exigência de Acampamento de Casais
-        if ("ACAMPA_CASAIS".equals(reqUpper)) {
-            boolean aptoCasais = Boolean.TRUE.equals(concluiuCasais)
-                    || "ACAMPA_CASAIS".equalsIgnoreCase(modalidadeConcluidaServo);
-            return aptoCasais
-                    ? new ElegibilidadeDto(true, "Apto (concluiu Acampamento de Casais)")
-                    : new ElegibilidadeDto(false, "Exige ter concluído o Acampamento de Casais.");
+        List<String> concluidas = modalidadesConcluidas == null
+                ? List.of()
+                : modalidadesConcluidas.stream()
+                    .filter(c -> c != null && !c.isBlank())
+                    .map(c -> c.trim().toUpperCase())
+                    .toList();
+
+        if (concluidas.isEmpty()) {
+            return new ElegibilidadeDto(false, "Exige ter concluído " + nomeReq + ".");
         }
 
-        if (modalidadeConcluidaServo == null || modalidadeConcluidaServo.isBlank()) {
-            return new ElegibilidadeDto(false, "Exige ter concluído " + nomeModalidade(mapa, reqUpper) + ".");
+        // 1. Correspondência direta (inclui ACAMPA_CASAIS, SENIOR e frentes customizadas)
+        if (concluidas.contains(reqUpper)) {
+            return new ElegibilidadeDto(true, "Apto");
         }
 
-        String servoUpper = modalidadeConcluidaServo.toUpperCase();
+        // 2. Hierarquia padrão entre frentes juvenis/adolescentes
+        if (!"SENIOR".equals(reqUpper) && RANK_PADRAO.containsKey(reqUpper)) {
+            int rankExigido = RANK_PADRAO.get(reqUpper);
+            boolean atendePorHierarquia = concluidas.stream()
+                    .anyMatch(cod -> RANK_PADRAO.getOrDefault(cod, 0) >= rankExigido);
 
-        // Caso a direção altere manualmente Sênior para exigir exclusivamente Sênior
-        if ("SENIOR".equals(reqUpper)) {
-            return "SENIOR".equals(servoUpper)
-                    ? new ElegibilidadeDto(true, "Apto")
-                    : new ElegibilidadeDto(false, "Exige ter concluído " + nomeModalidade(mapa, reqUpper) + ".");
-        }
-
-        // 1. Validação pela hierarquia padrão (Mirim < FAC < JOAM < Juvenil = Sênior)
-        Integer rankServo = RANK_PADRAO.get(servoUpper);
-        Integer rankRequisito = RANK_PADRAO.get(reqUpper);
-        if (rankServo != null && rankRequisito != null) {
-            if (rankServo >= rankRequisito) {
+            if (atendePorHierarquia) {
                 return new ElegibilidadeDto(true, "Apto");
             }
-            return new ElegibilidadeDto(
-                    false,
-                    "Exige ter concluído " + nomeModalidade(mapa, reqUpper) + " (atual: " + modalidadeConcluidaServo + ")."
-            );
-        }
-
-        // 2. Fallback em grafo para modalidades customizadas criadas pela paróquia
-        Set<String> niveisCobertos = new HashSet<>();
-        String cursor = servoUpper;
-        while (cursor != null && !niveisCobertos.contains(cursor)) {
-            niveisCobertos.add(cursor);
-            ModalidadeParoquia modAtual = mapa.get(cursor);
-            cursor = (modAtual != null && modAtual.getRequisitoCodigo() != null)
-                    ? modAtual.getRequisitoCodigo().toUpperCase()
-                    : null;
-        }
-
-        if (niveisCobertos.contains(reqUpper)) {
-            return new ElegibilidadeDto(true, "Apto");
         }
 
         return new ElegibilidadeDto(
                 false,
-                "Exige ter concluído " + nomeModalidade(mapa, reqUpper) + " (atual: " + modalidadeConcluidaServo + ")."
+                "Exige ter concluído " + nomeReq + " (concluídos: " + String.join(", ", concluidas) + ")."
         );
-    }
-
-    private String nomeModalidade(Map<String, ModalidadeParoquia> mapa, String codigo) {
-        ModalidadeParoquia m = mapa.get(codigo);
-        return m != null ? m.getLabel() : codigo;
     }
 }

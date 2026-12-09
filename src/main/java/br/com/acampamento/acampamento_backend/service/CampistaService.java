@@ -47,6 +47,13 @@ public class CampistaService {
         Edicao edicao = edicaoRepository.findById(edicaoId)
                 .orElseThrow(() -> new IllegalArgumentException("Edição não encontrada."));
 
+
+        if (!edicao.getParoquia().isAcessoEscritaLiberado()) {
+            throw new IllegalStateException(
+                "O período de teste gratuito de 5 dias encerrou. Ative sua assinatura em Configurações > Plano & Assinatura SaaS para continuar."
+            );
+        }
+
         if (edicao.getStatus() == StatusEdicao.ENCERRADO) {
             throw new IllegalStateException("As inscrições para esta edição já foram encerradas.");
         }

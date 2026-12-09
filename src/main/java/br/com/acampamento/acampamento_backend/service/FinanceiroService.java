@@ -64,7 +64,6 @@ public class FinanceiroService {
         List<MovimentacaoFinanceira> movs = movimentacaoRepository.findByEdicaoIdOrderByDataMovimentacaoDesc(edicao.getId());
 
         BigDecimal taxaCampista = edicao.getTaxaCampista() != null ? edicao.getTaxaCampista() : BigDecimal.ZERO;
-        BigDecimal taxaEquipe = edicao.getTaxaEquipe() != null ? edicao.getTaxaEquipe() : BigDecimal.ZERO;
 
         BigDecimal arrecadadoCampistas = campistas.stream()
                 .map(c -> c.getValorPago() != null ? c.getValorPago() : BigDecimal.ZERO)
@@ -92,7 +91,13 @@ public class FinanceiroService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal pendenteEquipe = equipe.stream()
-                .map(e -> taxaEquipe.subtract(e.getValorPago() != null ? e.getValorPago() : BigDecimal.ZERO).max(BigDecimal.ZERO))
+                .map(e -> {
+                    BigDecimal devido = e.getValorTotalDevido() != null
+                            ? e.getValorTotalDevido()
+                            : e.recalcularValorTotalDevido();
+                    BigDecimal pago = e.getValorPago() != null ? e.getValorPago() : BigDecimal.ZERO;
+                    return devido.subtract(pago).max(BigDecimal.ZERO);
+                })
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         return new ResumoFinanceiroResponse(

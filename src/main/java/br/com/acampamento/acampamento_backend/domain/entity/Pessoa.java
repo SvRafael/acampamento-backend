@@ -22,98 +22,115 @@ public class Pessoa {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(nullable = false, unique = true, length = 11)
+    @Column(nullable = false, unique = true, length = 14)
     private String cpf;
 
-    @Column(name = "nome_completo", nullable = false, length = 160)
+    @Column(name = "nome_completo", nullable = false)
     private String nomeCompleto;
 
-    @Column(nullable = false, length = 1)
+    @Column(nullable = false, length = 20)
     private String sexo;
 
     @Column(name = "data_nascimento")
     private LocalDate dataNascimento;
 
-    @Column(length = 20)
+    @Column(length = 30)
     private String whatsapp;
 
     @Column(name = "tamanho_camiseta", length = 10)
     private String tamanhoCamiseta;
 
-    @Column(length = 80)
     private String instagram;
 
-    @Column(length = 100)
     private String profissao;
 
-    @Column(name = "tipo_sanguineo", length = 5)
+    @Column(name = "tipo_sanguineo", length = 10)
     private String tipoSanguineo;
 
+    @Column(columnDefinition = "TEXT")
     private String alergias;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false)
     @Builder.Default
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
     private List<String> sacramentos = new ArrayList<>();
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "cursos_santo_andre", nullable = false)
     @Builder.Default
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "cursos_santo_andre", columnDefinition = "jsonb")
     private List<String> cursosSantoAndre = new ArrayList<>();
 
-    @Column(name = "modalidade_nivel_maximo", length = 50)
-    private String modalidadeNivelMaximo;
-
-    @Column(name = "concluiu_casais", nullable = false)
     @Builder.Default
-    private Boolean concluiuCasais = false;
-
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "historico_equipes_legado", nullable = false)
+    @Column(name = "modalidades_concluidas", columnDefinition = "jsonb")
+    private List<String> modalidadesConcluidas = new ArrayList<>();
+
     @Builder.Default
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "historico_equipes_legado", columnDefinition = "jsonb")
     private List<String> historicoEquipesLegado = new ArrayList<>();
 
+    @Column(columnDefinition = "TEXT")
     private String talentos;
 
-    @Column(name = "token_atualizacao", unique = true, length = 80)
-    private String tokenAtualizacao;
-
-    @Column(name = "uso_imagem_aceito", nullable = false)
     @Builder.Default
+    @Column(name = "uso_imagem_aceito")
     private Boolean usoImagemAceito = false;
 
-    @Column(name = "lgpd_aceito", nullable = false)
     @Builder.Default
-    private Boolean lgpdAceito = true;
+    @Column(name = "lgpd_aceito")
+    private Boolean lgpdAceito = false;
 
     @Column(name = "data_aceite_termos")
     private Instant dataAceiteTermos;
 
+    @Builder.Default
     @ManyToMany
     @JoinTable(
-            name = "pessoa_paroquia",
+            name = "pessoas_paroquias",
             joinColumns = @JoinColumn(name = "pessoa_id"),
             inverseJoinColumns = @JoinColumn(name = "paroquia_id")
     )
-    @Builder.Default
     private Set<Paroquia> paroquiasVinculadas = new HashSet<>();
 
-    @Column(name = "criado_em", nullable = false, updatable = false)
+    @Column(name = "criado_em", updatable = false)
     private Instant criadoEm;
 
-    @Column(name = "atualizado_em", nullable = false)
+    @Column(name = "atualizado_em")
     private Instant atualizadoEm;
 
     @PrePersist
-    void prePersist() {
+    public void prePersist() {
         Instant agora = Instant.now();
-        if (criadoEm == null) criadoEm = agora;
-        if (atualizadoEm == null) atualizadoEm = agora;
-        if (tokenAtualizacao == null) tokenAtualizacao = "tok-" + UUID.randomUUID();
+        this.criadoEm = agora;
+        this.atualizadoEm = agora;
     }
 
     @PreUpdate
-    void preUpdate() {
-        atualizadoEm = Instant.now();
+    public void preUpdate() {
+        this.atualizadoEm = Instant.now();
+    }
+
+    // ==================== MÉTODOS DE DOMÍNIO ====================
+
+    public void definirModalidadesConcluidas(Collection<String> codigos) {
+        if (this.modalidadesConcluidas == null) {
+            this.modalidadesConcluidas = new ArrayList<>();
+        }
+        this.modalidadesConcluidas.clear();
+        if (codigos != null) {
+            codigos.forEach(this::adicionarModalidadeConcluida);
+        }
+    }
+
+    public void adicionarModalidadeConcluida(String codigo) {
+        if (codigo == null || codigo.isBlank()) return;
+        if (this.modalidadesConcluidas == null) {
+            this.modalidadesConcluidas = new ArrayList<>();
+        }
+        String normalizado = codigo.trim().toUpperCase();
+        if (!this.modalidadesConcluidas.contains(normalizado)) {
+            this.modalidadesConcluidas.add(normalizado);
+        }
     }
 }

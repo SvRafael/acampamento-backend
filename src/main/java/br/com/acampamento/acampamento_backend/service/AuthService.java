@@ -3,6 +3,7 @@ package br.com.acampamento.acampamento_backend.service;
 import br.com.acampamento.acampamento_backend.domain.entity.ModalidadeParoquia;
 import br.com.acampamento.acampamento_backend.domain.entity.Paroquia;
 import br.com.acampamento.acampamento_backend.domain.entity.UsuarioDirecao;
+import br.com.acampamento.acampamento_backend.domain.enums.CicloCobrancaSaas;
 import br.com.acampamento.acampamento_backend.domain.enums.PlanoSaas;
 import br.com.acampamento.acampamento_backend.domain.repository.ModalidadeParoquiaRepository;
 import br.com.acampamento.acampamento_backend.domain.repository.ParoquiaRepository;
@@ -99,12 +100,20 @@ public class AuthService {
                     ? req.planoSelecionado()
                     : PlanoSaas.PAROQUIA_COMPLETA;
 
-            paroquia = paroquiaRepository.save(Paroquia.builder()
+            CicloCobrancaSaas cicloEscolhido = req.cicloCobranca() != null
+                    ? req.cicloCobranca()
+                    : CicloCobrancaSaas.ANUAL;
+
+            Paroquia nova = Paroquia.builder()
                     .nome(req.novaParoquiaNome().trim())
                     .cidade(req.novaParoquiaCidade().trim())
                     .plano(planoEscolhido)
                     .limiteFrentes(planoEscolhido.getLimiteFrentes())
-                    .build());
+                    .cicloCobranca(cicloEscolhido)
+                    .build();
+
+            nova.iniciarTrialDe5Dias();
+            paroquia = paroquiaRepository.save(nova);
         } else {
             UUID paroquiaId = UUID.fromString(req.paroquiaIdExistente());
             paroquia = paroquiaRepository.findById(paroquiaId)
@@ -118,7 +127,7 @@ public class AuthService {
                     );
                 }
                 paroquia.setPlano(PlanoSaas.PAROQUIA_COMPLETA);
-                paroquia.setLimiteFrentes(null);
+                paroquia.setLimiteFrentes(PlanoSaas.PAROQUIA_COMPLETA.getLimiteFrentes());
                 paroquiaRepository.save(paroquia);
             }
         }
@@ -172,7 +181,9 @@ public class AuthService {
                 paroquia.getNome() + " - " + paroquia.getCidade(),
                 usuario.getModalidadeCodigo(),
                 paroquia.getPlano(),
-                paroquia.getLimiteFrentes()
+                paroquia.getLimiteFrentes(),
+                paroquia.getStatusAssinatura(),
+                paroquia.getDiasRestantesTrial()
         );
     }
 

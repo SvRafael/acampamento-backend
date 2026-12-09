@@ -60,11 +60,59 @@ public class InscricaoEquipe {
     @Builder.Default
     private BigDecimal valorPago = BigDecimal.ZERO;
 
+    @Column(name = "tamanho_camiseta_tema", nullable = false, length = 30)
+    @Builder.Default
+    private String tamanhoCamisetaTema = "NAO_COMPRAR";
+
+    @Column(name = "tamanho_camiseta_servir", nullable = false, length = 30)
+    @Builder.Default
+    private String tamanhoCamisetaServir = "NAO_COMPRAR";
+
+    @Column(name = "valor_total_devido", precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal valorTotalDevido = BigDecimal.ZERO;
+
     @Column(name = "criado_em", nullable = false, updatable = false)
     private Instant criadoEm;
 
     @PrePersist
     void prePersist() {
         if (criadoEm == null) criadoEm = Instant.now();
+        if (tamanhoCamisetaTema == null || tamanhoCamisetaTema.isBlank()) {
+            tamanhoCamisetaTema = "NAO_COMPRAR";
+        }
+        if (tamanhoCamisetaServir == null || tamanhoCamisetaServir.isBlank()) {
+            tamanhoCamisetaServir = "NAO_COMPRAR";
+        }
+        if (valorTotalDevido == null || valorTotalDevido.compareTo(BigDecimal.ZERO) == 0) {
+            recalcularValorTotalDevido();
+        }
+    }
+
+    public static boolean comprouCamiseta(String tamanho) {
+        return tamanho != null
+            && !tamanho.isBlank()
+            && !"NAO_COMPRAR".equalsIgnoreCase(tamanho.trim());
+    }
+
+    public BigDecimal recalcularValorTotalDevido() {
+        if (this.edicao == null) {
+            return this.valorTotalDevido != null ? this.valorTotalDevido : BigDecimal.ZERO;
+        }
+
+        BigDecimal total = this.edicao.getTaxaEquipe() != null
+            ? this.edicao.getTaxaEquipe()
+            : BigDecimal.ZERO;
+
+        if (comprouCamiseta(this.tamanhoCamisetaTema) && this.edicao.getValorCamisetaTema() != null) {
+            total = total.add(this.edicao.getValorCamisetaTema());
+        }
+
+        if (comprouCamiseta(this.tamanhoCamisetaServir) && this.edicao.getValorCamisetaServir() != null) {
+            total = total.add(this.edicao.getValorCamisetaServir());
+        }
+
+        this.valorTotalDevido = total;
+        return total;
     }
 }

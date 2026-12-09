@@ -23,6 +23,8 @@ public class AcampamentoDtos {
             LocalDate dataFim,
             @NotNull BigDecimal taxaCampista,
             @NotNull BigDecimal taxaEquipe,
+            BigDecimal valorCamisetaTema,
+            BigDecimal valorCamisetaServir,
             Integer limiteFaltas,
             StatusEdicao status,
             List<String> datasFormacoes
@@ -38,6 +40,8 @@ public class AcampamentoDtos {
             LocalDate dataFim,
             BigDecimal taxaCampista,
             BigDecimal taxaEquipe,
+            BigDecimal valorCamisetaTema,
+            BigDecimal valorCamisetaServir,
             Integer limiteFaltas,
             StatusEdicao status,
             List<String> datasFormacoes,
@@ -93,8 +97,7 @@ public class AcampamentoDtos {
             String alergias,
             List<String> sacramentos,
             List<String> cursosSantoAndre,
-            String modalidadeNivelMaximo,
-            Boolean concluiuCasais,
+            List<String> modalidadesConcluidas,
             List<String> historicoEquipes,
             String talentos,
             Boolean usoImagemAceito,
@@ -153,8 +156,7 @@ public class AcampamentoDtos {
             String alergias,
             List<String> sacramentos,
             List<String> cursosSantoAndre,
-            String modalidadeNivelMaximo,
-            Boolean concluiuCasais,
+            List<String> modalidadesConcluidas,
             List<String> historicoEquipes,
             String talentos,
             Boolean usoImagemAceito,
@@ -170,7 +172,9 @@ public class AcampamentoDtos {
             FuncaoEquipe funcao,
             Boolean servindoOutroAcampamento,
             String qualOutroAcampamento,
-            List<String> indisponibilidadeDatas
+            List<String> indisponibilidadeDatas,
+            String tamanhoCamisetaTema,
+            String tamanhoCamisetaServir
     ) {}
 
     public record AtualizarAlocacaoRequest(
@@ -180,12 +184,14 @@ public class AcampamentoDtos {
             Boolean servindoOutroAcampamento,
             String qualOutroAcampamento,
             List<String> indisponibilidadeDatas,
+            String tamanhoCamisetaTema,
+            String tamanhoCamisetaServir,
             BigDecimal valorPago
     ) {}
 
     public record RegistrarPresencaRequest(
             @NotBlank String nomeFormacao,
-            @NotBlank String status // P | F | J
+            String status // P | F | J | PENDENTE (vazio limpa a marcação)
     ) {}
 
     public record ElegibilidadeDto(
@@ -204,7 +210,11 @@ public class AcampamentoDtos {
             String qualOutroAcampamento,
             List<String> indisponibilidadeDatas,
             Map<String, String> presencas,
+            String tamanhoCamisetaTema,
+            String tamanhoCamisetaServir,
+            BigDecimal valorTotalDevido,
             BigDecimal valorPago,
+            BigDecimal valorRestante,
             ElegibilidadeDto elegibilidade,
             boolean temFilhoCampista,
             long faltasNaoJustificadas,

@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -48,6 +49,8 @@ public class InscricaoPublicaService {
                 edicao.getDataFim(),
                 edicao.getTaxaCampista(),
                 edicao.getTaxaEquipe(),
+                edicao.getValorCamisetaTema() != null ? edicao.getValorCamisetaTema() : BigDecimal.ZERO,
+                edicao.getValorCamisetaServir() != null ? edicao.getValorCamisetaServir() : BigDecimal.ZERO,
                 edicao.getStatus(),
                 edicao.getDatasFormacoes(),
                 par.getId(),
@@ -63,6 +66,12 @@ public class InscricaoPublicaService {
     public InscricaoEquipeResponse inscreverServoPublico(UUID edicaoId, InscricaoEquipePublicaRequest req) {
         Edicao edicao = edicaoRepository.findById(edicaoId)
                 .orElseThrow(() -> new IllegalArgumentException("Edição não encontrada."));
+
+        if (!edicao.getParoquia().isAcessoEscritaLiberado()) {
+            throw new IllegalStateException(
+                "O período de teste gratuito de 5 dias encerrou. Ative sua assinatura em Configurações > Plano & Assinatura SaaS para continuar."
+            );
+        }
 
         if (edicao.getStatus() == StatusEdicao.ENCERRADO) {
             throw new IllegalStateException("As inscrições para esta edição já foram encerradas.");
@@ -87,8 +96,7 @@ public class InscricaoPublicaService {
                         req.alergias(),
                         req.sacramentos(),
                         req.cursosSantoAndre(),
-                        req.modalidadeNivelMaximo(),
-                        req.concluiuCasais(),
+                        req.modalidadesConcluidas(),
                         null,
                         req.talentos(),
                         req.usoImagemAceito(),
@@ -105,7 +113,9 @@ public class InscricaoPublicaService {
                         FuncaoEquipe.SERVO,
                         req.servindoOutroAcampamento(),
                         req.qualOutroAcampamento(),
-                        req.indisponibilidadeDatas()
+                        req.indisponibilidadeDatas(),
+                        req.tamanhoCamisetaTema(),
+                        req.tamanhoCamisetaServir()
                 )
         );
     }
