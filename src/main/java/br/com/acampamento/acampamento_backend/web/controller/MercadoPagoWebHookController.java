@@ -10,6 +10,7 @@ import br.com.acampamento.acampamento_backend.web.dto.OperacaoFinalDtos.WebhookP
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -88,6 +89,7 @@ public class MercadoPagoWebHookController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<WebhookStatusResponse> receberNotificacaoMercadoPago(
             @RequestParam(value = "data.id", required = false) String dataIdQuery,
             @RequestParam(value = "id", required = false) String idQuery,
@@ -115,13 +117,19 @@ public class MercadoPagoWebHookController {
         var transacaoOpt = pagamentoOnlineRepository.findByGatewayTxId(paymentId);
         if (transacaoOpt.isPresent()) {
             Paroquia paroquia = transacaoOpt.get().getEdicao().getParoquia();
-            if (paroquia.getGatewayApiToken() != null && !paroquia.getGatewayApiToken().isBlank()) {
-                var consulta = mercadoPagoService.consultarPagamento(paroquia.getGatewayApiToken(), paymentId);
+            String tokenParoquia = (paroquia.getApiToken() != null && !paroquia.getApiToken().isBlank())
+                    ? paroquia.getApiToken()
+                    : paroquia.getGatewayApiToken();
+
+            if (tokenParoquia != null && !tokenParoquia.isBlank()) {
+                var consulta = mercadoPagoService.consultarPagamento(tokenParoquia, paymentId);
                 if ("approved".equalsIgnoreCase(consulta.status())) {
                     pagamentoOnlineService.processarWebhook(
                             new WebhookPagamentoRequest(paymentId, "APPROVED", "MERCADO_PAGO")
                     );
                 }
+            } else {
+                log.warn("Paróquia {} sem token Mercado Pago configurado ao processar webhook {}", paroquia.getId(), paymentId);
             }
             return ResponseEntity.ok(WebhookStatusResponse.processed("INSCRICAO"));
         }
