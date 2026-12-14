@@ -3,6 +3,7 @@ package br.com.acampamento.acampamento_backend.domain.entity;
 import br.com.acampamento.acampamento_backend.domain.enums.CicloCobrancaSaas;
 import br.com.acampamento.acampamento_backend.domain.enums.PlanoSaas;
 import br.com.acampamento.acampamento_backend.domain.enums.StatusAssinaturaSaas;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -79,6 +80,7 @@ public class Paroquia {
     @Column(name = "chave_pix", length = 120)
     private String chavePix;
 
+    @JsonIgnore
     @Column(name = "api_token", length = 255)
     private String apiToken;
 
@@ -117,6 +119,7 @@ public class Paroquia {
 
     // ==================== ALIASES DE COMPATIBILIDADE ====================
 
+    @JsonIgnore
     public String getGatewayPagamento() {
         return this.gateway;
     }
@@ -125,6 +128,7 @@ public class Paroquia {
         this.gateway = gatewayPagamento;
     }
 
+    @JsonIgnore
     public String getGatewayApiToken() {
         return this.apiToken;
     }

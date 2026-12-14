@@ -1,5 +1,6 @@
 package br.com.acampamento.acampamento_backend.domain.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -19,6 +20,7 @@ public class UsuarioDirecao {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "paroquia_id", nullable = false)
     private Paroquia paroquia;
@@ -32,6 +34,7 @@ public class UsuarioDirecao {
     @Column(nullable = false, unique = true, length = 160)
     private String email;
 
+    @JsonIgnore
     @Column(name = "senha_hash", nullable = false)
     private String senhaHash;
 
