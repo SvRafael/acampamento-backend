@@ -75,16 +75,21 @@ public class Edicao {
     @Builder.Default
     private List<String> datasFormacoes = new ArrayList<>();
 
+    @Column(name = "inscricoes_pausadas", nullable = false)
+    @Builder.Default
+    private Boolean inscricoesPausadas = false;
+
     @Column(name = "encerrado_em")
     private Instant encerradoEm;
 
     @Column(name = "criado_em", nullable = false, updatable = false)
     private Instant criadoEm;
 
-    @PrePersist
+@PrePersist
     void prePersist() {
         if (criadoEm == null) criadoEm = Instant.now();
         if (valorCamisetaTema == null) valorCamisetaTema = BigDecimal.ZERO;
         if (valorCamisetaServir == null) valorCamisetaServir = BigDecimal.ZERO;
+        if (inscricoesPausadas == null) inscricoesPausadas = false;
     }
 }

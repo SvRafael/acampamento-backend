@@ -87,14 +87,18 @@ public class FinanceiroService {
         BigDecimal saldoLiquido = totalArrecadado.subtract(totalSaidas);
 
         BigDecimal pendenteCampistas = campistas.stream()
-                .map(c -> taxaCampista.subtract(c.getValorPago() != null ? c.getValorPago() : BigDecimal.ZERO).max(BigDecimal.ZERO))
+                .map(c -> {
+                    String isencao = c.getTipoIsencao() != null ? c.getTipoIsencao().trim().toUpperCase() : "NENHUMA";
+                    boolean isentoTaxa = "TAXA".equals(isencao) || "AMBOS".equals(isencao);
+                    BigDecimal taxaEfetiva = isentoTaxa ? BigDecimal.ZERO : taxaCampista;
+                    BigDecimal pago = c.getValorPago() != null ? c.getValorPago() : BigDecimal.ZERO;
+                    return taxaEfetiva.subtract(pago).max(BigDecimal.ZERO);
+                })
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal pendenteEquipe = equipe.stream()
                 .map(e -> {
-                    BigDecimal devido = e.getValorTotalDevido() != null
-                            ? e.getValorTotalDevido()
-                            : e.recalcularValorTotalDevido();
+                    BigDecimal devido = e.recalcularValorTotalDevido();
                     BigDecimal pago = e.getValorPago() != null ? e.getValorPago() : BigDecimal.ZERO;
                     return devido.subtract(pago).max(BigDecimal.ZERO);
                 })

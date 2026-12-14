@@ -5,6 +5,7 @@ import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.io.Serializable;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
@@ -17,6 +18,13 @@ import java.util.*;
 @AllArgsConstructor
 @Builder
 public class Pessoa {
+
+    public record MedicamentoItem(
+            String nome,
+            String tipoUso,
+            String horario,
+            String observacao
+    ) implements Serializable {}
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -49,6 +57,11 @@ public class Pessoa {
 
     @Column(columnDefinition = "TEXT")
     private String alergias;
+
+    @Builder.Default
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "medicamentos", columnDefinition = "jsonb")
+    private List<MedicamentoItem> medicamentos = new ArrayList<>();
 
     @Builder.Default
     @JdbcTypeCode(SqlTypes.JSON)

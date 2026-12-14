@@ -32,6 +32,12 @@ public class CampistaController {
             @PathVariable UUID campistaId,
             @Valid @RequestBody AtualizarPagamentoCampistaRequest request
     ) {
-        return ResponseEntity.ok(campistaService.atualizarPagamentoCampista(campistaId, request.valorPago()));
+        return ResponseEntity.ok(
+                campistaService.atualizarPagamentoCampista(
+                        campistaId,
+                        request.valorPago(),
+                        request.tipoIsencao()
+                )
+        );
     }
 }

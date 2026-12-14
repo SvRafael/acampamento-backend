@@ -68,6 +68,10 @@ public class InscricaoEquipe {
     @Builder.Default
     private String tamanhoCamisetaServir = "NAO_COMPRAR";
 
+    @Column(name = "tipo_isencao", nullable = false, length = 20)
+    @Builder.Default
+    private String tipoIsencao = "NENHUMA";
+
     @Column(name = "valor_total_devido", precision = 10, scale = 2)
     @Builder.Default
     private BigDecimal valorTotalDevido = BigDecimal.ZERO;
@@ -83,6 +87,9 @@ public class InscricaoEquipe {
         }
         if (tamanhoCamisetaServir == null || tamanhoCamisetaServir.isBlank()) {
             tamanhoCamisetaServir = "NAO_COMPRAR";
+        }
+        if (tipoIsencao == null || tipoIsencao.isBlank()) {
+            tipoIsencao = "NENHUMA";
         }
         if (valorTotalDevido == null || valorTotalDevido.compareTo(BigDecimal.ZERO) == 0) {
             recalcularValorTotalDevido();
@@ -100,16 +107,25 @@ public class InscricaoEquipe {
             return this.valorTotalDevido != null ? this.valorTotalDevido : BigDecimal.ZERO;
         }
 
-        BigDecimal total = this.edicao.getTaxaEquipe() != null
+        String isencao = (this.tipoIsencao != null && !this.tipoIsencao.isBlank())
+            ? this.tipoIsencao.trim().toUpperCase()
+            : "NENHUMA";
+
+        boolean isentoTaxa = "TAXA".equals(isencao) || "AMBOS".equals(isencao);
+        boolean isentoCamiseta = "CAMISETA".equals(isencao) || "AMBOS".equals(isencao);
+
+        BigDecimal total = (!isentoTaxa && this.edicao.getTaxaEquipe() != null)
             ? this.edicao.getTaxaEquipe()
             : BigDecimal.ZERO;
 
-        if (comprouCamiseta(this.tamanhoCamisetaTema) && this.edicao.getValorCamisetaTema() != null) {
-            total = total.add(this.edicao.getValorCamisetaTema());
-        }
+        if (!isentoCamiseta) {
+            if (comprouCamiseta(this.tamanhoCamisetaTema) && this.edicao.getValorCamisetaTema() != null) {
+                total = total.add(this.edicao.getValorCamisetaTema());
+            }
 
-        if (comprouCamiseta(this.tamanhoCamisetaServir) && this.edicao.getValorCamisetaServir() != null) {
-            total = total.add(this.edicao.getValorCamisetaServir());
+            if (comprouCamiseta(this.tamanhoCamisetaServir) && this.edicao.getValorCamisetaServir() != null) {
+                total = total.add(this.edicao.getValorCamisetaServir());
+            }
         }
 
         this.valorTotalDevido = total;

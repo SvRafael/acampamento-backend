@@ -11,17 +11,20 @@ import br.com.acampamento.acampamento_backend.domain.repository.UsuarioDirecaoRe
 import br.com.acampamento.acampamento_backend.security.JwtService;
 import br.com.acampamento.acampamento_backend.security.TenantPrincipal;
 import br.com.acampamento.acampamento_backend.web.dto.AuthDtos.*;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
 public class AuthService {
 
     private final UsuarioDirecaoRepository usuarioRepository;
@@ -30,14 +33,40 @@ public class AuthService {
     private final EquipePadraoSeedHelper equipeSeedHelper;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final Set<String> superAdminEmails;
+
+    public AuthService(
+            UsuarioDirecaoRepository usuarioRepository,
+            ParoquiaRepository paroquiaRepository,
+            ModalidadeParoquiaRepository modalidadeRepository,
+            EquipePadraoSeedHelper equipeSeedHelper,
+            PasswordEncoder passwordEncoder,
+            JwtService jwtService,
+            @Value("${app.super-admin.emails:acampamentofac@gmail.com}") String emailsConfig
+    ) {
+        this.usuarioRepository = usuarioRepository;
+        this.paroquiaRepository = paroquiaRepository;
+        this.modalidadeRepository = modalidadeRepository;
+        this.equipeSeedHelper = equipeSeedHelper;
+        this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.superAdminEmails = Arrays.stream(emailsConfig.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .map(String::toLowerCase)
+                .collect(Collectors.toSet());
+    }
 
     @Transactional(readOnly = true)
     public List<ParoquiaPublicaDto> listarParoquiasPublicas() {
         return paroquiaRepository.findAll().stream()
+                .sorted(Comparator.comparing(Paroquia::getCidade, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(Paroquia::getNome, String.CASE_INSENSITIVE_ORDER))
                 .map(p -> new ParoquiaPublicaDto(
                         p.getId(),
                         p.getNome(),
                         p.getCidade(),
+                        p.getDiocese(),
                         p.getPlano(),
                         p.getLimiteFrentes(),
                         modalidadeRepository.findByParoquiaIdOrderByCriadoEmAsc(p.getId()).stream()
@@ -58,23 +87,15 @@ public class AuthService {
         UsuarioDirecao usuario = usuarioRepository.findByEmailIgnoreCase(req.email().trim())
                 .orElseThrow(() -> new IllegalArgumentException("E-mail ou senha inválidos."));
 
-        if (!Boolean.TRUE.equals(usuario.getAtivo())) {
-            throw new IllegalStateException("Usuário da direção desativado.");
-        }
-
         if (!passwordEncoder.matches(req.senha(), usuario.getSenhaHash())) {
             throw new IllegalArgumentException("E-mail ou senha inválidos.");
         }
 
-        Paroquia paroquia = usuario.getParoquia();
-        if (req.paroquiaIdSelecionada() != null && !paroquia.getId().equals(req.paroquiaIdSelecionada())) {
-            throw new IllegalArgumentException("Este e-mail não pertence à paróquia selecionada.");
-        }
-        if (req.modalidade() != null && !req.modalidade().isBlank()
-                && !usuario.getModalidadeCodigo().equalsIgnoreCase(req.modalidade())) {
-            throw new IllegalArgumentException("Este e-mail pertence à direção de " + usuario.getModalidadeCodigo() + ".");
+        if (!Boolean.TRUE.equals(usuario.getAtivo())) {
+            throw new IllegalStateException("Usuário da direção desativado.");
         }
 
+        Paroquia paroquia = usuario.getParoquia();
         equipeSeedHelper.criarEquipesPadraoSeVazio(paroquia, usuario.getModalidadeCodigo());
         return gerarAuthResponse(usuario, paroquia);
     }
@@ -107,6 +128,9 @@ public class AuthService {
             Paroquia nova = Paroquia.builder()
                     .nome(req.novaParoquiaNome().trim())
                     .cidade(req.novaParoquiaCidade().trim())
+                    .diocese(req.novaParoquiaDiocese() != null && !req.novaParoquiaDiocese().isBlank()
+                            ? req.novaParoquiaDiocese().trim()
+                            : null)
                     .plano(planoEscolhido)
                     .limiteFrentes(planoEscolhido.getLimiteFrentes())
                     .cicloCobranca(cicloEscolhido)
@@ -171,6 +195,8 @@ public class AuthService {
                 usuario.getEmail()
         );
         String token = jwtService.gerarToken(principal);
+        boolean isSuperAdmin = usuario.getEmail() != null
+                && superAdminEmails.contains(usuario.getEmail().trim().toLowerCase());
 
         return new AuthResponse(
                 token,
@@ -183,7 +209,8 @@ public class AuthService {
                 paroquia.getPlano(),
                 paroquia.getLimiteFrentes(),
                 paroquia.getStatusAssinatura(),
-                paroquia.getDiasRestantesTrial()
+                paroquia.getDiasRestantesTrial(),
+                isSuperAdmin
         );
     }
 

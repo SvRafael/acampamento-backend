@@ -23,6 +23,7 @@ public class PassaporteService {
     private final InscricaoEquipeRepository inscricaoEquipeRepository;
     private final EquipeConfigRepository equipeConfigRepository;
     private final TenantContext tenantContext;
+    private final LinkEdicaoTokenService linkEdicaoTokenService;
 
     @Transactional(readOnly = true)
     public List<PessoaResponse> listarPessoasDaParoquiaAtiva() {
@@ -59,6 +60,9 @@ public class PassaporteService {
         pessoa.setProfissao(req.profissao());
         pessoa.setTipoSanguineo(req.tipoSanguineo());
         pessoa.setAlergias(req.alergias());
+        if (req.medicamentos() != null) {
+            pessoa.setMedicamentos(new ArrayList<>(req.medicamentos()));
+        }
         if (req.sacramentos() != null) pessoa.setSacramentos(new ArrayList<>(req.sacramentos()));
         if (req.cursosSantoAndre() != null) pessoa.setCursosSantoAndre(new ArrayList<>(req.cursosSantoAndre()));
 
@@ -92,6 +96,10 @@ public class PassaporteService {
         List<String> modalidadesConcluidas = pessoa.getModalidadesConcluidas() != null
                 ? List.copyOf(pessoa.getModalidadesConcluidas())
                 : List.of();
+                
+        List<Pessoa.MedicamentoItem> medicamentos = pessoa.getMedicamentos() != null
+                ? List.copyOf(pessoa.getMedicamentos())
+                : List.of();
 
         return new PessoaResponse(
                 pessoa.getId(),
@@ -105,6 +113,7 @@ public class PassaporteService {
                 pessoa.getProfissao(),
                 pessoa.getTipoSanguineo(),
                 pessoa.getAlergias(),
+                medicamentos,
                 pessoa.getSacramentos(),
                 pessoa.getCursosSantoAndre(),
                 modalidadesConcluidas,
@@ -193,5 +202,81 @@ public class PassaporteService {
                 comoServo.size() + legado.size(),
                 totalCoordenacoes
         );
+    }
+
+    @Transactional(readOnly = true)
+    public br.com.acampamento.acampamento_backend.web.dto.OperacaoFinalDtos.ConsultaPassaportePublicoResponse
+    consultarPorCpfPublicoMascarado(String cpf, String token) {
+        String cpfLimpo = CpfUtils.limparDigitos(cpf);
+        if (cpfLimpo.length() != 11) {
+            return new br.com.acampamento.acampamento_backend.web.dto.OperacaoFinalDtos.ConsultaPassaportePublicoResponse(
+                    false, false, null, null, null
+            );
+        }
+
+        return pessoaRepository.findByCpf(cpfLimpo)
+                .map(p -> {
+                    boolean podeEditar = linkEdicaoTokenService.validarTokenCpf(cpfLimpo, token);
+                    return new br.com.acampamento.acampamento_backend.web.dto.OperacaoFinalDtos.ConsultaPassaportePublicoResponse(
+                            true,
+                            podeEditar,
+                            linkEdicaoTokenService.mascararNome(p.getNomeCompleto()),
+                            linkEdicaoTokenService.mascararCpf(cpfLimpo),
+                            podeEditar ? toResponse(p, null) : null
+                    );
+                })
+                .orElseGet(() -> new br.com.acampamento.acampamento_backend.web.dto.OperacaoFinalDtos.ConsultaPassaportePublicoResponse(
+                        false, false, null, null, null
+                ));
+    }
+
+    @Transactional(readOnly = true)
+    public String gerarTokenAtualizacaoParaPessoa(UUID pessoaId) {
+        Pessoa pessoa = pessoaRepository.findById(pessoaId)
+                .orElseThrow(() -> new IllegalArgumentException("Pessoa não encontrada no Passaporte Único."));
+        return linkEdicaoTokenService.gerarTokenCpf(pessoa.getCpf());
+    }
+
+    @Transactional
+    public Pessoa salvarOuVincularPassaportePublico(
+            PessoaRequest req,
+            UUID paroquiaIdVincular,
+            String tokenEdicao,
+            boolean bloquearSeJaNaParoquia
+    ) {
+        String cpfLimpo = CpfUtils.limparDigitos(req.cpf());
+        if (cpfLimpo.length() != 11) {
+            throw new IllegalArgumentException("CPF inválido. Informe os 11 dígitos.");
+        }
+
+        Optional<Pessoa> existenteOpt = pessoaRepository.findByCpf(cpfLimpo);
+        if (existenteOpt.isPresent()) {
+            Pessoa existente = existenteOpt.get();
+            boolean tokenValido = linkEdicaoTokenService.validarTokenCpf(cpfLimpo, tokenEdicao);
+
+            if (!tokenValido) {
+                boolean jaNaParoquia = paroquiaIdVincular != null
+                        && existente.getParoquiasVinculadas().stream()
+                                .anyMatch(p -> p.getId().equals(paroquiaIdVincular));
+
+                if (bloquearSeJaNaParoquia && jaNaParoquia) {
+                    throw new IllegalStateException(
+                            "Este CPF já está cadastrado no Banco Geral de Servos desta paróquia. " +
+                            "Para atualizar seus dados, solicite o link de edição à coordenação."
+                    );
+                }
+
+                // Não sobrescreve os dados cadastrais já salvos sem o link assinado da direção;
+                // apenas vincula a paróquia se ainda não estiver vinculada.
+                if (paroquiaIdVincular != null && !jaNaParoquia) {
+                    paroquiaRepository.findById(paroquiaIdVincular)
+                            .ifPresent(par -> existente.getParoquiasVinculadas().add(par));
+                    return pessoaRepository.save(existente);
+                }
+                return existente;
+            }
+        }
+
+        return salvarOuAtualizarPassaporte(req, paroquiaIdVincular);
     }
 }

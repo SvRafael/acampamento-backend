@@ -1,5 +1,6 @@
 package br.com.acampamento.acampamento_backend.web.dto;
 
+import br.com.acampamento.acampamento_backend.domain.entity.Pessoa.MedicamentoItem;
 import br.com.acampamento.acampamento_backend.domain.enums.FuncaoEquipe;
 import br.com.acampamento.acampamento_backend.domain.enums.StatusEdicao;
 import jakarta.validation.constraints.NotBlank;
@@ -27,8 +28,29 @@ public class AcampamentoDtos {
             BigDecimal valorCamisetaServir,
             Integer limiteFaltas,
             StatusEdicao status,
+            Boolean inscricoesPausadas,
             List<String> datasFormacoes
-    ) {}
+    ) {
+        public EdicaoRequest(
+                String nome,
+                String localEvento,
+                LocalDate dataInicio,
+                LocalDate dataFim,
+                BigDecimal taxaCampista,
+                BigDecimal taxaEquipe,
+                BigDecimal valorCamisetaTema,
+                BigDecimal valorCamisetaServir,
+                Integer limiteFaltas,
+                StatusEdicao status,
+                List<String> datasFormacoes
+        ) {
+            this(
+                    nome, localEvento, dataInicio, dataFim, taxaCampista, taxaEquipe,
+                    valorCamisetaTema, valorCamisetaServir, limiteFaltas, status,
+                    null, datasFormacoes
+            );
+        }
+    }
 
     public record EdicaoResponse(
             UUID id,
@@ -44,6 +66,7 @@ public class AcampamentoDtos {
             BigDecimal valorCamisetaServir,
             Integer limiteFaltas,
             StatusEdicao status,
+            Boolean inscricoesPausadas,
             List<String> datasFormacoes,
             Instant encerradoEm
     ) {}
@@ -95,6 +118,7 @@ public class AcampamentoDtos {
             String profissao,
             String tipoSanguineo,
             String alergias,
+            List<MedicamentoItem> medicamentos,
             List<String> sacramentos,
             List<String> cursosSantoAndre,
             List<String> modalidadesConcluidas,
@@ -102,7 +126,35 @@ public class AcampamentoDtos {
             String talentos,
             Boolean usoImagemAceito,
             Boolean lgpdAceito
-    ) {}
+    ) {
+        public PessoaRequest(
+                UUID id,
+                String cpf,
+                String nomeCompleto,
+                String sexo,
+                LocalDate dataNascimento,
+                String whatsapp,
+                String tamanhoCamiseta,
+                String instagram,
+                String profissao,
+                String tipoSanguineo,
+                String alergias,
+                List<String> sacramentos,
+                List<String> cursosSantoAndre,
+                List<String> modalidadesConcluidas,
+                List<String> historicoEquipes,
+                String talentos,
+                Boolean usoImagemAceito,
+                Boolean lgpdAceito
+        ) {
+            this(
+                    id, cpf, nomeCompleto, sexo, dataNascimento, whatsapp,
+                    tamanhoCamiseta, instagram, profissao, tipoSanguineo, alergias,
+                    null, sacramentos, cursosSantoAndre, modalidadesConcluidas,
+                    historicoEquipes, talentos, usoImagemAceito, lgpdAceito
+            );
+        }
+    }
 
     public record HistoricoCampistaItemDto(
             UUID id,
@@ -154,6 +206,7 @@ public class AcampamentoDtos {
             String profissao,
             String tipoSanguineo,
             String alergias,
+            List<MedicamentoItem> medicamentos,
             List<String> sacramentos,
             List<String> cursosSantoAndre,
             List<String> modalidadesConcluidas,
@@ -186,8 +239,27 @@ public class AcampamentoDtos {
             List<String> indisponibilidadeDatas,
             String tamanhoCamisetaTema,
             String tamanhoCamisetaServir,
+            String tipoIsencao,
             BigDecimal valorPago
-    ) {}
+    ) {
+        public AtualizarAlocacaoRequest(
+                String equipeAlocada,
+                boolean limparEquipe,
+                FuncaoEquipe funcao,
+                Boolean servindoOutroAcampamento,
+                String qualOutroAcampamento,
+                List<String> indisponibilidadeDatas,
+                String tamanhoCamisetaTema,
+                String tamanhoCamisetaServir,
+                BigDecimal valorPago
+        ) {
+            this(
+                    equipeAlocada, limparEquipe, funcao, servindoOutroAcampamento,
+                    qualOutroAcampamento, indisponibilidadeDatas, tamanhoCamisetaTema,
+                    tamanhoCamisetaServir, null, valorPago
+            );
+        }
+    }
 
     public record RegistrarPresencaRequest(
             @NotBlank String nomeFormacao,
@@ -212,6 +284,7 @@ public class AcampamentoDtos {
             Map<String, String> presencas,
             String tamanhoCamisetaTema,
             String tamanhoCamisetaServir,
+            String tipoIsencao,
             BigDecimal valorTotalDevido,
             BigDecimal valorPago,
             BigDecimal valorRestante,
@@ -220,5 +293,36 @@ public class AcampamentoDtos {
             long faltasNaoJustificadas,
             boolean estouroFaltas,
             String statusPagamento
-    ) {}
+    ) {
+        public InscricaoEquipeResponse(
+                UUID id,
+                UUID edicaoId,
+                UUID pessoaId,
+                PessoaResponse pessoa,
+                String equipeAlocada,
+                FuncaoEquipe funcao,
+                Boolean servindoOutroAcampamento,
+                String qualOutroAcampamento,
+                List<String> indisponibilidadeDatas,
+                Map<String, String> presencas,
+                String tamanhoCamisetaTema,
+                String tamanhoCamisetaServir,
+                BigDecimal valorTotalDevido,
+                BigDecimal valorPago,
+                BigDecimal valorRestante,
+                ElegibilidadeDto elegibilidade,
+                boolean temFilhoCampista,
+                long faltasNaoJustificadas,
+                boolean estouroFaltas,
+                String statusPagamento
+        ) {
+            this(
+                    id, edicaoId, pessoaId, pessoa, equipeAlocada, funcao,
+                    servindoOutroAcampamento, qualOutroAcampamento, indisponibilidadeDatas,
+                    presencas, tamanhoCamisetaTema, tamanhoCamisetaServir, "NENHUMA",
+                    valorTotalDevido, valorPago, valorRestante, elegibilidade,
+                    temFilhoCampista, faltasNaoJustificadas, estouroFaltas, statusPagamento
+            );
+        }
+    }
 }

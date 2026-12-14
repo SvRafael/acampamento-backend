@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -34,6 +35,15 @@ public class EdicaoController {
             @Valid @RequestBody EdicaoRequest request
     ) {
         return ResponseEntity.ok(edicaoService.atualizarEdicao(id, request));
+    }
+
+    @PatchMapping("/{id}/pausa-inscricoes")
+    public ResponseEntity<EdicaoResponse> alternarPausaInscricoes(
+            @PathVariable UUID id,
+            @RequestBody(required = false) Map<String, Boolean> body
+    ) {
+        boolean pausadas = body != null && Boolean.TRUE.equals(body.get("pausadas"));
+        return ResponseEntity.ok(edicaoService.alternarPausaInscricoes(id, pausadas));
     }
 
     @PostMapping("/{id}/finalizar")

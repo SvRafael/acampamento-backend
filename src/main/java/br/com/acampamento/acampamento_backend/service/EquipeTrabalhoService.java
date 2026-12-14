@@ -7,6 +7,7 @@ import br.com.acampamento.acampamento_backend.domain.repository.*;
 import br.com.acampamento.acampamento_backend.security.TenantContext;
 import br.com.acampamento.acampamento_backend.web.dto.AcampamentoDtos.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,8 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class EquipeTrabalhoService {
+
+    private static final Set<String> TIPOS_ISENCAO_VALIDOS = Set.of("NENHUMA", "TAXA", "CAMISETA", "AMBOS");
 
     private final InscricaoEquipeRepository inscricaoEquipeRepository;
     private final PessoaRepository pessoaRepository;
@@ -38,6 +41,11 @@ public class EquipeTrabalhoService {
     @Transactional
     public InscricaoEquipeResponse alocarServo(UUID edicaoId, AlocarServoRequest req) {
         Edicao edicao = edicaoService.buscarEdicaoDoTenant(edicaoId);
+        return alocarServoNaEdicao(edicao, req);
+    }
+
+    @Transactional
+    public InscricaoEquipeResponse alocarServoNaEdicao(Edicao edicao, AlocarServoRequest req) {
         if (edicao.getStatus() == StatusEdicao.ENCERRADO) {
             throw new IllegalStateException("Não é possível alterar equipe de uma edição encerrada.");
         }
@@ -62,12 +70,19 @@ public class EquipeTrabalhoService {
                         .valorPago(BigDecimal.ZERO)
                         .tamanhoCamisetaTema("NAO_COMPRAR")
                         .tamanhoCamisetaServir("NAO_COMPRAR")
+                        .tipoIsencao("NENHUMA")
                         .build());
 
         if (req.equipeAlocada() != null) {
             inscricao.setEquipeAlocada(req.equipeAlocada().isBlank() ? null : req.equipeAlocada());
         }
-        inscricao.setFuncao(req.funcao() != null ? req.funcao() : FuncaoEquipe.SERVO);
+
+        if (req.funcao() != null) {
+            inscricao.setFuncao(req.funcao());
+        } else if (inscricao.getFuncao() == null) {
+            inscricao.setFuncao(FuncaoEquipe.SERVO);
+        }
+
         inscricao.setServindoOutroAcampamento(Boolean.TRUE.equals(req.servindoOutroAcampamento()));
         inscricao.setQualOutroAcampamento(req.qualOutroAcampamento());
         if (req.indisponibilidadeDatas() != null) {
@@ -124,10 +139,26 @@ public class EquipeTrabalhoService {
         if (req.tamanhoCamisetaServir() != null) {
             inscricao.setTamanhoCamisetaServir(normalizarCamiseta(req.tamanhoCamisetaServir()));
         }
+        if (req.tipoIsencao() != null && !req.tipoIsencao().isBlank()) {
+            String normalizado = req.tipoIsencao().trim().toUpperCase();
+            if (!TIPOS_ISENCAO_VALIDOS.contains(normalizado)) {
+                throw new IllegalArgumentException("Tipo de isenção inválido.");
+            }
+            String atual = inscricao.getTipoIsencao() != null
+                    ? inscricao.getTipoIsencao().trim().toUpperCase()
+                    : "NENHUMA";
+            if (!atual.equals(normalizado) && !tenantContext.isDirecaoGeral()) {
+                throw new AccessDeniedException("Apenas a Direção Geral pode conceder ou alterar isenções.");
+            }
+            inscricao.setTipoIsencao(normalizado);
+        }
 
         inscricao.recalcularValorTotalDevido();
 
         if (req.valorPago() != null) {
+            if (req.valorPago().compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("O valor pago não pode ser negativo.");
+            }
             inscricao.setValorPago(req.valorPago());
         }
 
@@ -218,15 +249,24 @@ public class EquipeTrabalhoService {
         int limiteFaltas = edicao.getLimiteFaltas() != null ? edicao.getLimiteFaltas() : 2;
         boolean estouroFaltas = faltasNaoJustificadas >= limiteFaltas;
 
-        BigDecimal devido = ie.getValorTotalDevido() != null
-                ? ie.getValorTotalDevido()
-                : ie.recalcularValorTotalDevido();
+        String tipoIsencao = (ie.getTipoIsencao() != null && !ie.getTipoIsencao().isBlank())
+                ? ie.getTipoIsencao().trim().toUpperCase()
+                : "NENHUMA";
+
+        BigDecimal devido = ie.recalcularValorTotalDevido();
         BigDecimal pago = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
         BigDecimal restante = devido.subtract(pago).max(BigDecimal.ZERO);
 
-        String statusPagamento = pago.compareTo(devido) >= 0
-                ? "PAGO"
-                : pago.compareTo(BigDecimal.ZERO) > 0 ? "PARCIAL" : "PENDENTE";
+        String statusPagamento;
+        if (!"NENHUMA".equals(tipoIsencao) && devido.compareTo(BigDecimal.ZERO) == 0 && pago.compareTo(BigDecimal.ZERO) == 0) {
+            statusPagamento = "ISENTO";
+        } else if (pago.compareTo(devido) >= 0) {
+            statusPagamento = "PAGO";
+        } else if (pago.compareTo(BigDecimal.ZERO) > 0) {
+            statusPagamento = "PARCIAL";
+        } else {
+            statusPagamento = "PENDENTE";
+        }
 
         return new InscricaoEquipeResponse(
                 ie.getId(),
@@ -241,6 +281,7 @@ public class EquipeTrabalhoService {
                 ie.getPresencas(),
                 ie.getTamanhoCamisetaTema() != null ? ie.getTamanhoCamisetaTema() : "NAO_COMPRAR",
                 ie.getTamanhoCamisetaServir() != null ? ie.getTamanhoCamisetaServir() : "NAO_COMPRAR",
+                tipoIsencao,
                 devido,
                 pago,
                 restante,

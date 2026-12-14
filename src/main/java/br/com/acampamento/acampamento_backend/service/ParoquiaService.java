@@ -61,6 +61,7 @@ public class ParoquiaService {
                 p.getId(),
                 p.getNome(),
                 p.getCidade(),
+                p.getDiocese(),
                 p.getPlano(),
                 p.getLimiteFrentes(),
                 modalidadeRepository.findByParoquiaIdOrderByCriadoEmAsc(p.getId()).stream()

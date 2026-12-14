@@ -9,6 +9,7 @@ import br.com.acampamento.acampamento_backend.security.TenantContext;
 import br.com.acampamento.acampamento_backend.util.CpfUtils;
 import br.com.acampamento.acampamento_backend.web.dto.OperacaoFinalDtos.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,11 +17,15 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class CampistaService {
+
+    private static final Set<String> TIPOS_ISENCAO_VALIDOS = Set.of("NENHUMA", "TAXA", "CAMISETA", "AMBOS");
 
     private final CampistaRepository campistaRepository;
     private final EdicaoRepository edicaoRepository;
@@ -47,7 +52,6 @@ public class CampistaService {
         Edicao edicao = edicaoRepository.findById(edicaoId)
                 .orElseThrow(() -> new IllegalArgumentException("Edição não encontrada."));
 
-
         if (!edicao.getParoquia().isAcessoEscritaLiberado()) {
             throw new IllegalStateException(
                 "O período de teste gratuito de 5 dias encerrou. Ative sua assinatura em Configurações > Plano & Assinatura SaaS para continuar."
@@ -56,6 +60,10 @@ public class CampistaService {
 
         if (edicao.getStatus() == StatusEdicao.ENCERRADO) {
             throw new IllegalStateException("As inscrições para esta edição já foram encerradas.");
+        }
+
+        if (Boolean.TRUE.equals(edicao.getInscricoesPausadas())) {
+            throw new IllegalStateException("As inscrições online para esta edição estão temporariamente pausadas pela coordenação.");
         }
 
         if (!Boolean.TRUE.equals(req.autorizacaoAceita())) {
@@ -67,7 +75,33 @@ public class CampistaService {
             throw new IllegalArgumentException("CPF do campista inválido (informe 11 dígitos ou deixe em branco).");
         }
 
+        if (!cpfLimpo.isEmpty() && campistaRepository.findByEdicaoIdAndCpf(edicao.getId(), cpfLimpo).isPresent()) {
+            throw new IllegalStateException("Já existe uma inscrição de campista com este CPF nesta edição.");
+        }
+
+        String nomeNormalizado = req.nomeCompleto().trim().toLowerCase().replaceAll("\\s+", " ");
+        String telRespLimpo = CpfUtils.limparDigitos(req.telefoneResponsavel());
+        boolean duplicadoPorDados = campistaRepository.findByEdicaoIdOrderByNumeroInscricaoAsc(edicao.getId())
+                .stream()
+                .anyMatch(c -> c.getNomeCompleto() != null
+                        && c.getNomeCompleto().trim().toLowerCase().replaceAll("\\s+", " ").equals(nomeNormalizado)
+                        && Objects.equals(c.getDataNascimento(), req.dataNascimento())
+                        && CpfUtils.limparDigitos(c.getTelefoneResponsavel()).equals(telRespLimpo));
+
+        if (duplicadoPorDados) {
+            throw new IllegalStateException("Este(a) campista já possui inscrição registrada nesta edição.");
+        }
+
         int proximoNumero = campistaRepository.countByEdicaoId(edicao.getId()) + 1;
+
+        List<Campista.MedicamentoContinuo> medicamentos = req.medicamentosContinuos() != null
+                ? new ArrayList<>(req.medicamentosContinuos())
+                : new ArrayList<>();
+
+        boolean temDescricaoMedica = req.descricaoMedica() != null && !req.descricaoMedica().isBlank();
+        boolean alertaMedico = Boolean.TRUE.equals(req.possuiAlertaMedico())
+                || temDescricaoMedica
+                || !medicamentos.isEmpty();
 
         Campista novo = Campista.builder()
                 .paroquia(edicao.getParoquia())
@@ -89,14 +123,13 @@ public class CampistaService {
                 .fezMirim(Boolean.TRUE.equals(req.fezMirim()))
                 .tamanhoCamiseta(req.tamanhoCamiseta() != null ? req.tamanhoCamiseta() : "M")
                 .familiarTrabalhando(req.familiarTrabalhando())
-                .possuiAlertaMedico(Boolean.TRUE.equals(req.possuiAlertaMedico()))
+                .possuiAlertaMedico(alertaMedico)
                 .descricaoMedica(req.descricaoMedica())
-                .medicamentosContinuos(req.medicamentosContinuos() != null
-                        ? new ArrayList<>(req.medicamentosContinuos())
-                        : new ArrayList<>())
+                .medicamentosContinuos(medicamentos)
                 .usoImagemAceito(Boolean.TRUE.equals(req.usoImagemAceito()))
                 .autorizacaoLgpdAceita(true)
                 .dataAceiteTermos(Instant.now())
+                .tipoIsencao("NENHUMA")
                 .valorPago(BigDecimal.ZERO)
                 .build();
 
@@ -105,6 +138,11 @@ public class CampistaService {
 
     @Transactional
     public CampistaResponse atualizarPagamentoCampista(UUID campistaId, BigDecimal valorPago) {
+        return atualizarPagamentoCampista(campistaId, valorPago, null);
+    }
+
+    @Transactional
+    public CampistaResponse atualizarPagamentoCampista(UUID campistaId, BigDecimal valorPago, String tipoIsencao) {
         Campista cmp = campistaRepository.findById(campistaId)
                 .orElseThrow(() -> new IllegalArgumentException("Campista não encontrado."));
 
@@ -118,8 +156,20 @@ public class CampistaService {
             throw new IllegalStateException("Edição encerrada não permite alterar pagamentos.");
         }
 
-        if (valorPago.compareTo(BigDecimal.ZERO) < 0) {
+        if (valorPago == null || valorPago.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("O valor pago não pode ser negativo.");
+        }
+
+        if (tipoIsencao != null && !tipoIsencao.isBlank()) {
+            String normalizado = tipoIsencao.trim().toUpperCase();
+            if (!TIPOS_ISENCAO_VALIDOS.contains(normalizado)) {
+                throw new IllegalArgumentException("Tipo de isenção inválido.");
+            }
+            String atual = cmp.getTipoIsencao() != null ? cmp.getTipoIsencao().trim().toUpperCase() : "NENHUMA";
+            if (!atual.equals(normalizado) && !tenantContext.isDirecaoGeral()) {
+                throw new AccessDeniedException("Apenas a Direção Geral pode conceder ou alterar isenções.");
+            }
+            cmp.setTipoIsencao(normalizado);
         }
 
         cmp.setValorPago(valorPago);
@@ -129,11 +179,24 @@ public class CampistaService {
     public CampistaResponse toResponse(Campista c) {
         Edicao ed = c.getEdicao();
         BigDecimal pago = c.getValorPago() != null ? c.getValorPago() : BigDecimal.ZERO;
-        BigDecimal taxa = ed.getTaxaCampista() != null ? ed.getTaxaCampista() : BigDecimal.ZERO;
+        BigDecimal taxaBase = ed.getTaxaCampista() != null ? ed.getTaxaCampista() : BigDecimal.ZERO;
+        String tipoIsencao = (c.getTipoIsencao() != null && !c.getTipoIsencao().isBlank())
+                ? c.getTipoIsencao().trim().toUpperCase()
+                : "NENHUMA";
 
-        String statusPagamento = pago.compareTo(taxa) >= 0
-                ? "PAGO"
-                : pago.compareTo(BigDecimal.ZERO) > 0 ? "PARCIAL" : "PENDENTE";
+        boolean isentoTaxa = "TAXA".equals(tipoIsencao) || "AMBOS".equals(tipoIsencao);
+        BigDecimal taxaEfetiva = isentoTaxa ? BigDecimal.ZERO : taxaBase;
+
+        String statusPagamento;
+        if (isentoTaxa && pago.compareTo(BigDecimal.ZERO) == 0) {
+            statusPagamento = "ISENTO";
+        } else if (pago.compareTo(taxaEfetiva) >= 0) {
+            statusPagamento = "PAGO";
+        } else if (pago.compareTo(BigDecimal.ZERO) > 0) {
+            statusPagamento = "PARCIAL";
+        } else {
+            statusPagamento = "PENDENTE";
+        }
 
         return new CampistaResponse(
                 c.getId(),
@@ -162,6 +225,7 @@ public class CampistaService {
                 c.getMedicamentosContinuos(),
                 c.getUsoImagemAceito(),
                 c.getAutorizacaoLgpdAceita(),
+                tipoIsencao,
                 pago,
                 statusPagamento
         );

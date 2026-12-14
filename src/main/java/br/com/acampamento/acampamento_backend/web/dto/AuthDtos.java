@@ -13,15 +13,14 @@ public class AuthDtos {
 
     public record LoginRequest(
             @NotBlank @Email String email,
-            @NotBlank String senha,
-            UUID paroquiaIdSelecionada,
-            String modalidade
+            @NotBlank String senha
     ) {}
 
     public record OnboardingSaasRequest(
             String paroquiaIdExistente,
             String novaParoquiaNome,
             String novaParoquiaCidade,
+            String novaParoquiaDiocese,
             PlanoSaas planoSelecionado,
             CicloCobrancaSaas cicloCobranca,
             @NotBlank String nomeFrente,
@@ -43,8 +42,29 @@ public class AuthDtos {
             PlanoSaas plano,
             Integer limiteFrentes,
             StatusAssinaturaSaas statusAssinatura,
-            long diasRestantesTrial
-    ) {}
+            long diasRestantesTrial,
+            boolean superAdmin
+    ) {
+        public AuthResponse(
+                String token,
+                UUID usuarioId,
+                String nomeUsuario,
+                String email,
+                UUID paroquiaId,
+                String paroquiaNome,
+                String modalidadeAtiva,
+                PlanoSaas plano,
+                Integer limiteFrentes,
+                StatusAssinaturaSaas statusAssinatura,
+                long diasRestantesTrial
+        ) {
+            this(
+                    token, usuarioId, nomeUsuario, email, paroquiaId, paroquiaNome,
+                    modalidadeAtiva, plano, limiteFrentes, statusAssinatura,
+                    diasRestantesTrial, false
+            );
+        }
+    }
 
     public record ModalidadeResumoDto(
             UUID id,
@@ -58,6 +78,7 @@ public class AuthDtos {
             UUID id,
             String nome,
             String cidade,
+            String diocese,
             PlanoSaas plano,
             Integer limiteFrentes,
             List<ModalidadeResumoDto> frentes

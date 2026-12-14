@@ -40,19 +40,32 @@ public class ConfiguracaoFrenteService {
 
     @Transactional
     public EquipeConfigResponse salvarEquipe(EquipeConfigRequest req) {
+        if (req.nome() == null || req.nome().isBlank()) {
+            throw new IllegalArgumentException("Informe o nome da equipe.");
+        }
+
         UUID paroquiaId = tenantContext.getParoquiaId();
         String modalidade = tenantContext.getModalidadeCodigo();
+        String codigoReq = req.codigo() != null ? req.codigo().trim() : "";
 
-        if (req.codigo() != null && !req.codigo().isBlank()) {
-            var existente = equipeConfigRepository
-                    .findByParoquiaIdAndModalidadeCodigoAndCodigo(paroquiaId, modalidade, req.codigo())
-                    .orElseThrow(() -> new IllegalArgumentException("Equipe não encontrada."));
-            existente.setNome(req.nome().trim());
-            if (req.icone() != null && !req.icone().isBlank()) {
-                existente.setIcone(req.icone());
+        if (!codigoReq.isEmpty()) {
+            String codigoNormalizado = gerarSlug(codigoReq);
+            var existenteOpt = equipeConfigRepository
+                    .findByParoquiaIdAndModalidadeCodigoAndCodigo(paroquiaId, modalidade, codigoReq)
+                    .or(() -> equipeConfigRepository.findByParoquiaIdAndModalidadeCodigoAndCodigo(
+                            paroquiaId, modalidade, codigoNormalizado));
+
+            if (existenteOpt.isPresent()) {
+                EquipeConfig existente = existenteOpt.get();
+                existente.setNome(req.nome().trim());
+                if (req.icone() != null && !req.icone().isBlank()) {
+                    existente.setIcone(req.icone().trim());
+                }
+                EquipeConfig salva = equipeConfigRepository.save(existente);
+                return new EquipeConfigResponse(
+                        salva.getId(), salva.getCodigo(), salva.getNome(), salva.getIcone(), salva.getOrdem()
+                );
             }
-            EquipeConfig salva = equipeConfigRepository.save(existente);
-            return new EquipeConfigResponse(salva.getId(), salva.getCodigo(), salva.getNome(), salva.getIcone(), salva.getOrdem());
         }
 
         Paroquia paroquia = paroquiaRepository.findById(paroquiaId)
@@ -62,13 +75,23 @@ public class ConfiguracaoFrenteService {
                 .findByParoquiaIdAndModalidadeCodigoOrderByOrdemAsc(paroquiaId, modalidade)
                 .size() + 1;
 
-        String slug = gerarSlug(req.nome()) + "_" + (System.currentTimeMillis() % 10000);
+        String slugBase = !codigoReq.isEmpty() ? gerarSlug(codigoReq) : gerarSlug(req.nome());
+        if (slugBase.isBlank()) {
+            slugBase = "EQUIPE_" + (System.currentTimeMillis() % 10000);
+        }
+
+        String slugFinal = equipeConfigRepository
+                .findByParoquiaIdAndModalidadeCodigoAndCodigo(paroquiaId, modalidade, slugBase)
+                .isPresent()
+                ? slugBase + "_" + (System.currentTimeMillis() % 10000)
+                : slugBase;
+
         EquipeConfig nova = equipeConfigRepository.save(EquipeConfig.builder()
                 .paroquia(paroquia)
                 .modalidadeCodigo(modalidade)
-                .codigo(slug)
+                .codigo(slugFinal)
                 .nome(req.nome().trim())
-                .icone(req.icone() != null && !req.icone().isBlank() ? req.icone() : "mdi-account-group")
+                .icone(req.icone() != null && !req.icone().isBlank() ? req.icone().trim() : "mdi-account-group")
                 .ordem(proximaOrdem)
                 .build());
 

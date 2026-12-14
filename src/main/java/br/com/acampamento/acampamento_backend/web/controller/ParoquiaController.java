@@ -78,24 +78,54 @@ public class ParoquiaController {
         return toDetalheResponse(salva);
     }
 
+    public record AtualizarRecebimentoRequest(
+            String gateway,
+            String gatewayPagamento,
+            String chavePix,
+            String apiToken,
+            String gatewayApiToken,
+            Integer maxParcelasCartao,
+            Boolean repassarTaxaCartao
+    ) {}
+
     @PutMapping("/recebimento")
     @Transactional
-    public ParoquiaDetalheResponse atualizarRecebimento(@RequestBody ConfigRecebimentoRequest req) {
-        Paroquia par = paroquiaRepository.findById(tenantContext.getParoquiaId())
+    public ParoquiaDetalheResponse atualizarRecebimento(@RequestBody AtualizarRecebimentoRequest req) {
+        Paroquia paroquia = paroquiaRepository.findById(tenantContext.getParoquiaId())
                 .orElseThrow(() -> new IllegalStateException("Paróquia não encontrada."));
 
-        if (req.gateway() != null) par.setGateway(req.gateway());
-        par.setChavePix(req.chavePix());
-        par.setApiToken(req.apiToken());
+        String gw = (req.gateway() != null && !req.gateway().isBlank())
+                ? req.gateway()
+                : req.gatewayPagamento();
+
+        String token = (req.apiToken() != null && !req.apiToken().isBlank())
+                ? req.apiToken()
+                : req.gatewayApiToken();
+
+        if (gw != null && !gw.isBlank()) {
+            paroquia.setGateway(gw.trim().toUpperCase());
+        }
+        if (req.chavePix() != null) {
+            paroquia.setChavePix(req.chavePix().trim());
+        }
+        if (token != null) {
+            paroquia.setApiToken(token.trim());
+        }
         if (req.maxParcelasCartao() != null) {
-            par.setMaxParcelasCartao(req.maxParcelasCartao());
+            paroquia.setMaxParcelasCartao(req.maxParcelasCartao());
         }
         if (req.repassarTaxaCartao() != null) {
-            par.setRepassarTaxaCartao(req.repassarTaxaCartao());
+            paroquia.setRepassarTaxaCartao(req.repassarTaxaCartao());
         }
 
-        Paroquia salva = paroquiaRepository.save(par);
+        Paroquia salva = paroquiaRepository.save(paroquia);
         return toDetalheResponse(salva);
+    }
+
+    @PostMapping("/assinatura/verificar/{paymentId}")
+    public java.util.Map<String, Object> verificarAssinaturaPago(@PathVariable String paymentId) {
+        boolean aprovado = assinaturaSaasService.verificarStatusPagamentoSaasNoGateway(paymentId);
+        return java.util.Map.of("aprovado", aprovado);
     }
 
     private ParoquiaDetalheResponse toDetalheResponse(Paroquia par) {

@@ -62,4 +62,13 @@ public class PublicPortalController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(pagamentoOnlineService.criarPagamentoPublico(edicaoId, request));
     }
+
+    @PostMapping("/pagamentos/{gatewayTxId}/verificar")
+    public ResponseEntity<ComprovantePagamentoResponse> verificarPagamentoPublico(
+            @PathVariable UUID edicaoId,
+            @PathVariable String gatewayTxId
+    ) {
+        return ResponseEntity.ok(pagamentoOnlineService.consultarEConfirmarNoGateway(edicaoId, gatewayTxId));
+    }
+    
 }

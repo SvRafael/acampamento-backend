@@ -2,11 +2,13 @@ package br.com.acampamento.acampamento_backend.service;
 
 import br.com.acampamento.acampamento_backend.domain.entity.Campista;
 import br.com.acampamento.acampamento_backend.domain.entity.Edicao;
+import br.com.acampamento.acampamento_backend.domain.entity.InscricaoEquipe;
 import br.com.acampamento.acampamento_backend.domain.entity.Paroquia;
 import br.com.acampamento.acampamento_backend.domain.entity.Pessoa;
 import br.com.acampamento.acampamento_backend.domain.enums.StatusEdicao;
 import br.com.acampamento.acampamento_backend.domain.repository.CampistaRepository;
 import br.com.acampamento.acampamento_backend.domain.repository.EdicaoRepository;
+import br.com.acampamento.acampamento_backend.domain.repository.InscricaoEquipeRepository;
 import br.com.acampamento.acampamento_backend.domain.repository.ParoquiaRepository;
 import br.com.acampamento.acampamento_backend.domain.repository.PessoaRepository;
 import br.com.acampamento.acampamento_backend.security.TenantContext;
@@ -29,6 +31,7 @@ public class EdicaoService {
     private final EdicaoRepository edicaoRepository;
     private final ParoquiaRepository paroquiaRepository;
     private final CampistaRepository campistaRepository;
+    private final InscricaoEquipeRepository inscricaoEquipeRepository;
     private final PessoaRepository pessoaRepository;
     private final TenantContext tenantContext;
 
@@ -92,8 +95,19 @@ public class EdicaoService {
         if (req.datasFormacoes() != null) {
             edicao.setDatasFormacoes(new ArrayList<>(req.datasFormacoes()));
         }
+        
+        Edicao salva = edicaoRepository.save(edicao);
 
-        return toResponse(edicaoRepository.save(edicao));
+        List<InscricaoEquipe> inscricoesEquipe = inscricaoEquipeRepository.findByEdicaoId(salva.getId());
+        if (!inscricoesEquipe.isEmpty()) {
+            for (InscricaoEquipe ie : inscricoesEquipe) {
+                ie.setEdicao(salva);
+                ie.recalcularValorTotalDevido();
+            }
+            inscricaoEquipeRepository.saveAll(inscricoesEquipe);
+        }
+
+        return toResponse(salva);
     }
 
     @Transactional
@@ -163,6 +177,16 @@ public class EdicaoService {
         return edicao;
     }
 
+    @Transactional
+    public EdicaoResponse alternarPausaInscricoes(UUID edicaoId, boolean pausadas) {
+        Edicao edicao = buscarEdicaoDoTenant(edicaoId);
+        if (edicao.getStatus() == StatusEdicao.ENCERRADO) {
+            throw new IllegalStateException("Esta edição já foi encerrada.");
+        }
+        edicao.setInscricoesPausadas(pausadas);
+        return toResponse(edicaoRepository.save(edicao));
+    }
+
     public EdicaoResponse toResponse(Edicao ed) {
         return new EdicaoResponse(
                 ed.getId(),
@@ -178,6 +202,7 @@ public class EdicaoService {
                 ed.getValorCamisetaServir() != null ? ed.getValorCamisetaServir() : BigDecimal.ZERO,
                 ed.getLimiteFaltas(),
                 ed.getStatus(),
+                Boolean.TRUE.equals(ed.getInscricoesPausadas()),
                 ed.getDatasFormacoes(),
                 ed.getEncerradoEm()
         );

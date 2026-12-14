@@ -24,6 +24,9 @@ public class Campista {
 
     public record MedicamentoContinuo(
             String nome,
+            String tipoUso,
+            String horario,
+            String observacao,
             String manha,
             String tarde,
             String noite
@@ -118,6 +121,10 @@ public class Campista {
     @Column(name = "data_aceite_termos")
     private Instant dataAceiteTermos;
 
+    @Column(name = "tipo_isencao", nullable = false, length = 20)
+    @Builder.Default
+    private String tipoIsencao = "NENHUMA";
+
     @Column(name = "valor_pago", nullable = false, precision = 10, scale = 2)
     @Builder.Default
     private BigDecimal valorPago = BigDecimal.ZERO;
@@ -128,5 +135,6 @@ public class Campista {
     @PrePersist
     void prePersist() {
         if (criadoEm == null) criadoEm = Instant.now();
+        if (tipoIsencao == null || tipoIsencao.isBlank()) tipoIsencao = "NENHUMA";
     }
 }

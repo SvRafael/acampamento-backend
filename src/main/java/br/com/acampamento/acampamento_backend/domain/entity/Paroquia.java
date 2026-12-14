@@ -32,6 +32,9 @@ public class Paroquia {
     @Column(nullable = false)
     private String cidade;
 
+    @Column(length = 120)
+    private String diocese;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)
     @Builder.Default

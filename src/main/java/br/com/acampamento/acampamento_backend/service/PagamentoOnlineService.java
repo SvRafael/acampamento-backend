@@ -8,6 +8,7 @@ import br.com.acampamento.acampamento_backend.domain.repository.*;
 import br.com.acampamento.acampamento_backend.util.CpfUtils;
 import br.com.acampamento.acampamento_backend.web.dto.OperacaoFinalDtos.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +28,10 @@ public class PagamentoOnlineService {
     private final CampistaRepository campistaRepository;
     private final EquipeConfigRepository equipeConfigRepository;
     private final PagamentoOnlineRepository pagamentoOnlineRepository;
+    private final MercadoPagoGatewayService mercadoPagoService;
+
+    @Value("${app.public-frontend-url:http://localhost:5173}")
+    private String publicFrontendUrl;
 
     @Transactional(readOnly = true)
     public List<ItemInscricaoPagamentoDto> consultarInscricoesPorCpf(UUID edicaoId, String cpf) {
@@ -40,13 +45,10 @@ public class PagamentoOnlineService {
 
         List<ItemInscricaoPagamentoDto> resultados = new ArrayList<>();
 
-        // 1. Verifica inscrição como Equipe de Trabalho (Taxa + Camisetas selecionadas)
         pessoaRepository.findByCpf(cpfLimpo).ifPresent(pessoa ->
                 inscricaoEquipeRepository.findByEdicaoIdAndPessoaId(edicao.getId(), pessoa.getId())
                         .ifPresent(ie -> {
-                            BigDecimal total = ie.getValorTotalDevido() != null
-                                    ? ie.getValorTotalDevido()
-                                    : ie.recalcularValorTotalDevido();
+                            BigDecimal total = ie.recalcularValorTotalDevido();
                             BigDecimal pago = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
                             BigDecimal restante = total.subtract(pago).max(BigDecimal.ZERO);
 
@@ -72,6 +74,11 @@ public class PagamentoOnlineService {
                                 detalheEquipe = detalheEquipe + " • " + String.join(", ", camisetasEscolhidas);
                             }
 
+                            String isencao = ie.getTipoIsencao() != null ? ie.getTipoIsencao().trim().toUpperCase() : "NENHUMA";
+                            if (!"NENHUMA".equals(isencao)) {
+                                detalheEquipe = detalheEquipe + " • Isenção aplicada";
+                            }
+
                             resultados.add(new ItemInscricaoPagamentoDto(
                                     ie.getId(),
                                     TipoInscricaoPagamento.EQUIPE,
@@ -82,16 +89,16 @@ public class PagamentoOnlineService {
                                     total,
                                     pago,
                                     restante,
-                                    calcularStatusPagamento(pago, total)
+                                    calcularStatusPagamento(pago, total, isencao)
                             ));
                         })
         );
 
-        // 2. Verifica inscrição como Campista
         campistaRepository.findByEdicaoIdOrderByNumeroInscricaoAsc(edicao.getId()).stream()
                 .filter(c -> cpfLimpo.equals(CpfUtils.limparDigitos(c.getCpf())))
                 .forEach(cmp -> {
-                    BigDecimal total = edicao.getTaxaCampista() != null ? edicao.getTaxaCampista() : BigDecimal.ZERO;
+                    String isencao = cmp.getTipoIsencao() != null ? cmp.getTipoIsencao().trim().toUpperCase() : "NENHUMA";
+                    BigDecimal total = calcularTaxaEfetivaCampista(edicao, cmp);
                     BigDecimal pago = cmp.getValorPago() != null ? cmp.getValorPago() : BigDecimal.ZERO;
                     BigDecimal restante = total.subtract(pago).max(BigDecimal.ZERO);
 
@@ -99,20 +106,20 @@ public class PagamentoOnlineService {
                             cmp.getId(),
                             TipoInscricaoPagamento.CAMPISTA,
                             "Campista (Inscrição #" + cmp.getNumeroInscricao() + ")",
-                            "Participante / Campista",
+                            !"NENHUMA".equals(isencao) ? "Participante / Campista • Isenção aplicada" : "Participante / Campista",
                             CpfUtils.mascararNomeLgpd(cmp.getNomeCompleto()),
                             CpfUtils.formatarCpf(cmp.getCpf()),
                             total,
                             pago,
                             restante,
-                            calcularStatusPagamento(pago, total)
+                            calcularStatusPagamento(pago, total, isencao)
                     ));
                 });
 
         return resultados;
     }
 
-    @Transactional
+@Transactional
     public ComprovantePagamentoResponse criarPagamentoPublico(UUID edicaoId, CriarPagamentoPublicoRequest req) {
         Edicao edicao = edicaoRepository.findById(edicaoId)
                 .orElseThrow(() -> new IllegalArgumentException("Edição não encontrada."));
@@ -122,32 +129,111 @@ public class PagamentoOnlineService {
         }
 
         Paroquia paroquia = edicao.getParoquia();
-        String gateway = paroquia.getGatewayPagamento() != null ? paroquia.getGatewayPagamento() : "ASAAS";
+        String gateway = paroquia.getGateway() != null && !paroquia.getGateway().isBlank()
+                ? paroquia.getGateway()
+                : paroquia.getGatewayPagamento();
+
+        String tokenParoquia = paroquia.getApiToken() != null && !paroquia.getApiToken().isBlank()
+                ? paroquia.getApiToken()
+                : paroquia.getGatewayApiToken();
+
+        if (!"MERCADO_PAGO".equalsIgnoreCase(gateway) || tokenParoquia == null || tokenParoquia.isBlank()) {
+            throw new IllegalStateException(
+                    "Pagamento online indisponível: configure o Mercado Pago e o Access Token em Configurações > Recebimento da Paróquia."
+            );
+        }
+
         String txId = "TX-" + UUID.randomUUID();
         String nsu = "NSU-" + String.valueOf(System.currentTimeMillis()).substring(5);
+        BigDecimal valorCobrado = req.valorCobradoTotal() != null ? req.valorCobradoTotal() : req.valorLiquidoPago();
 
         PagamentoOnline transacao = PagamentoOnline.builder()
                 .edicao(edicao)
                 .tipoInscricao(req.tipoInscricao())
                 .registroId(req.registroId())
-                .gateway(gateway)
+                .gateway("MERCADO_PAGO")
                 .gatewayTxId(txId)
                 .protocoloNsu(nsu)
                 .formaPagamento(req.formaPagamento().toUpperCase())
                 .parcelas(req.parcelas() != null && req.parcelas() > 0 ? req.parcelas() : 1)
                 .valorLiquidoParoquia(req.valorLiquidoPago())
-                .valorCobradoPagador(req.valorCobradoTotal() != null ? req.valorCobradoTotal() : req.valorLiquidoPago())
+                .valorCobradoPagador(valorCobrado)
                 .status(StatusTransacaoOnline.AGUARDANDO)
                 .build();
 
         transacao = pagamentoOnlineRepository.save(transacao);
 
-        if (req.simularConfirmacaoImediata()) {
-            return efetivarBaixaTransacao(transacao);
+        String externalRef = "INSCRICAO|" + paroquia.getId() + "|" + transacao.getGatewayTxId();
+        String descricao = edicao.getNome() + " - " + req.tipoInscricao().name();
+        String forma = req.formaPagamento().trim().toUpperCase();
+
+        if ("CARTAO_CREDITO".equals(forma)) {
+            String urlRetorno = publicFrontendUrl.replaceAll("/+$", "") + "/pagamento/" + edicao.getId();
+            var pref = mercadoPagoService.criarPreferenciaCheckoutPro(
+                    tokenParoquia,
+                    valorCobrado,
+                    descricao,
+                    externalRef,
+                    paroquia.getMaxParcelasCartao(),
+                    urlRetorno
+            );
+            transacao.setProtocoloNsu(pref.preferenceId());
+            pagamentoOnlineRepository.save(transacao);
+
+            SaldoAtualizadoDto saldoAtual = consultarSaldoRegistro(edicao, req.tipoInscricao(), req.registroId());
+            return montarComprovante(transacao, saldoAtual, null, null, pref.checkoutUrl(), true);
+        } else {
+            var pix = mercadoPagoService.criarPagamentoPix(
+                    tokenParoquia,
+                    valorCobrado,
+                    descricao,
+                    externalRef,
+                    "inscrito@acampagestao.com.br",
+                    "Inscrito " + edicao.getNome()
+            );
+            transacao.setGatewayTxId(pix.paymentId());
+            pagamentoOnlineRepository.save(transacao);
+
+            SaldoAtualizadoDto saldoAtual = consultarSaldoRegistro(edicao, req.tipoInscricao(), req.registroId());
+            return montarComprovante(transacao, saldoAtual, pix.pixCopiaECola(), pix.qrCodeBase64(), pix.ticketUrl(), true);
+        }
+    }
+
+    @Transactional
+    public ComprovantePagamentoResponse consultarEConfirmarNoGateway(UUID edicaoId, String gatewayTxId) {
+        PagamentoOnline transacao = pagamentoOnlineRepository.findByGatewayTxId(gatewayTxId.trim())
+                .orElseThrow(() -> new IllegalArgumentException("Transação não encontrada."));
+
+        if (transacao.getStatus() == StatusTransacaoOnline.CONFIRMADO) {
+            SaldoAtualizadoDto saldo = consultarSaldoRegistro(
+                    transacao.getEdicao(), transacao.getTipoInscricao(), transacao.getRegistroId()
+            );
+            return montarComprovante(transacao, saldo, null, null, null, true);
         }
 
-        SaldoAtualizadoDto saldoAtual = consultarSaldoRegistro(edicao, req.tipoInscricao(), req.registroId());
-        return montarComprovante(transacao, saldoAtual);
+        Paroquia paroquia = transacao.getEdicao().getParoquia();
+        String gateway = paroquia.getGateway() != null && !paroquia.getGateway().isBlank()
+                ? paroquia.getGateway()
+                : paroquia.getGatewayPagamento();
+        String tokenParoquia = paroquia.getApiToken() != null && !paroquia.getApiToken().isBlank()
+                ? paroquia.getApiToken()
+                : paroquia.getGatewayApiToken();
+
+        if ("MERCADO_PAGO".equalsIgnoreCase(gateway) && tokenParoquia != null && !tokenParoquia.isBlank()) {
+            var consulta = mercadoPagoService.consultarPagamento(tokenParoquia, transacao.getGatewayTxId());
+            if ("approved".equalsIgnoreCase(consulta.status())) {
+                return efetivarBaixaTransacao(transacao);
+            }
+        }
+
+        boolean usarMercadoPagoReal = "MERCADO_PAGO".equalsIgnoreCase(gateway)
+                && tokenParoquia != null
+                && !tokenParoquia.isBlank();
+
+        SaldoAtualizadoDto saldo = consultarSaldoRegistro(
+                transacao.getEdicao(), transacao.getTipoInscricao(), transacao.getRegistroId()
+        );
+        return montarComprovante(transacao, saldo, null, null, null, true);
     }
 
     @Transactional
@@ -159,11 +245,11 @@ public class PagamentoOnlineService {
             SaldoAtualizadoDto saldoAtual = consultarSaldoRegistro(
                     transacao.getEdicao(), transacao.getTipoInscricao(), transacao.getRegistroId()
             );
-            return montarComprovante(transacao, saldoAtual);
+            return montarComprovante(transacao, saldoAtual, null, null, null, false);
         }
 
         String statusUpper = req.status().trim().toUpperCase();
-        if (List.of("CONFIRMED", "PAID", "RECEIVED", "CONFIRMADO").contains(statusUpper)) {
+        if (List.of("CONFIRMED", "PAID", "RECEIVED", "CONFIRMADO", "APPROVED").contains(statusUpper)) {
             return efetivarBaixaTransacao(transacao);
         }
 
@@ -178,7 +264,7 @@ public class PagamentoOnlineService {
         SaldoAtualizadoDto saldoAtual = consultarSaldoRegistro(
                 transacao.getEdicao(), transacao.getTipoInscricao(), transacao.getRegistroId()
         );
-        return montarComprovante(transacao, saldoAtual);
+        return montarComprovante(transacao, saldoAtual, null, null, null, false);
     }
 
     private record SaldoAtualizadoDto(BigDecimal novoValorPago, BigDecimal saldoRestante, String statusAtualizado) {}
@@ -192,9 +278,7 @@ public class PagamentoOnlineService {
             InscricaoEquipe ie = inscricaoEquipeRepository.findById(transacao.getRegistroId())
                     .orElseThrow(() -> new IllegalArgumentException("Inscrição de equipe não encontrada."));
 
-            BigDecimal totalTaxa = ie.getValorTotalDevido() != null
-                    ? ie.getValorTotalDevido()
-                    : ie.recalcularValorTotalDevido();
+            BigDecimal totalTaxa = ie.recalcularValorTotalDevido();
             BigDecimal atual = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
             BigDecimal novoPago = atual.add(valorAdd).min(totalTaxa);
 
@@ -202,12 +286,12 @@ public class PagamentoOnlineService {
             inscricaoEquipeRepository.save(ie);
 
             BigDecimal restante = totalTaxa.subtract(novoPago).max(BigDecimal.ZERO);
-            saldo = new SaldoAtualizadoDto(novoPago, restante, calcularStatusPagamento(novoPago, totalTaxa));
+            saldo = new SaldoAtualizadoDto(novoPago, restante, calcularStatusPagamento(novoPago, totalTaxa, ie.getTipoIsencao()));
         } else {
             Campista cmp = campistaRepository.findById(transacao.getRegistroId())
                     .orElseThrow(() -> new IllegalArgumentException("Inscrição de campista não encontrada."));
 
-            BigDecimal totalTaxa = edicao.getTaxaCampista() != null ? edicao.getTaxaCampista() : BigDecimal.ZERO;
+            BigDecimal totalTaxa = calcularTaxaEfetivaCampista(edicao, cmp);
             BigDecimal atual = cmp.getValorPago() != null ? cmp.getValorPago() : BigDecimal.ZERO;
             BigDecimal novoPago = atual.add(valorAdd).min(totalTaxa);
 
@@ -215,35 +299,48 @@ public class PagamentoOnlineService {
             campistaRepository.save(cmp);
 
             BigDecimal restante = totalTaxa.subtract(novoPago).max(BigDecimal.ZERO);
-            saldo = new SaldoAtualizadoDto(novoPago, restante, calcularStatusPagamento(novoPago, totalTaxa));
+            saldo = new SaldoAtualizadoDto(novoPago, restante, calcularStatusPagamento(novoPago, totalTaxa, cmp.getTipoIsencao()));
         }
 
         transacao.setStatus(StatusTransacaoOnline.CONFIRMADO);
         transacao.setConfirmadoEm(Instant.now());
         pagamentoOnlineRepository.save(transacao);
 
-        return montarComprovante(transacao, saldo);
+        return montarComprovante(transacao, saldo, null, null, null, false);
     }
 
     private SaldoAtualizadoDto consultarSaldoRegistro(Edicao edicao, TipoInscricaoPagamento tipo, UUID registroId) {
         if (tipo == TipoInscricaoPagamento.EQUIPE) {
             InscricaoEquipe ie = inscricaoEquipeRepository.findById(registroId)
                     .orElseThrow(() -> new IllegalArgumentException("Inscrição de equipe não encontrada."));
-            BigDecimal total = ie.getValorTotalDevido() != null
-                    ? ie.getValorTotalDevido()
-                    : ie.recalcularValorTotalDevido();
+            BigDecimal total = ie.recalcularValorTotalDevido();
             BigDecimal pago = ie.getValorPago() != null ? ie.getValorPago() : BigDecimal.ZERO;
-            return new SaldoAtualizadoDto(pago, total.subtract(pago).max(BigDecimal.ZERO), calcularStatusPagamento(pago, total));
+            return new SaldoAtualizadoDto(pago, total.subtract(pago).max(BigDecimal.ZERO), calcularStatusPagamento(pago, total, ie.getTipoIsencao()));
         } else {
             Campista cmp = campistaRepository.findById(registroId)
                     .orElseThrow(() -> new IllegalArgumentException("Inscrição de campista não encontrada."));
-            BigDecimal total = edicao.getTaxaCampista() != null ? edicao.getTaxaCampista() : BigDecimal.ZERO;
+            BigDecimal total = calcularTaxaEfetivaCampista(edicao, cmp);
             BigDecimal pago = cmp.getValorPago() != null ? cmp.getValorPago() : BigDecimal.ZERO;
-            return new SaldoAtualizadoDto(pago, total.subtract(pago).max(BigDecimal.ZERO), calcularStatusPagamento(pago, total));
+            return new SaldoAtualizadoDto(pago, total.subtract(pago).max(BigDecimal.ZERO), calcularStatusPagamento(pago, total, cmp.getTipoIsencao()));
         }
     }
 
-    private ComprovantePagamentoResponse montarComprovante(PagamentoOnline t, SaldoAtualizadoDto saldo) {
+    private BigDecimal calcularTaxaEfetivaCampista(Edicao edicao, Campista cmp) {
+        String isencao = cmp.getTipoIsencao() != null ? cmp.getTipoIsencao().trim().toUpperCase() : "NENHUMA";
+        if ("TAXA".equals(isencao) || "AMBOS".equals(isencao)) {
+            return BigDecimal.ZERO;
+        }
+        return edicao.getTaxaCampista() != null ? edicao.getTaxaCampista() : BigDecimal.ZERO;
+    }
+
+    private ComprovantePagamentoResponse montarComprovante(
+            PagamentoOnline t,
+            SaldoAtualizadoDto saldo,
+            String pixCopiaECola,
+            String qrCodeBase64,
+            String urlCheckoutGateway,
+            boolean integracaoReal
+    ) {
         return new ComprovantePagamentoResponse(
                 t.getId(),
                 t.getGatewayTxId(),
@@ -259,11 +356,19 @@ public class PagamentoOnlineService {
                 t.getParcelas(),
                 saldo.novoValorPago(),
                 saldo.saldoRestante(),
-                saldo.statusAtualizado()
+                saldo.statusAtualizado(),
+                pixCopiaECola,
+                qrCodeBase64,
+                urlCheckoutGateway,
+                integracaoReal
         );
     }
 
-    private String calcularStatusPagamento(BigDecimal pago, BigDecimal total) {
+    private String calcularStatusPagamento(BigDecimal pago, BigDecimal total, String tipoIsencao) {
+        String isencao = tipoIsencao != null ? tipoIsencao.trim().toUpperCase() : "NENHUMA";
+        if (!"NENHUMA".equals(isencao) && total.compareTo(BigDecimal.ZERO) == 0 && pago.compareTo(BigDecimal.ZERO) == 0) {
+            return "ISENTO";
+        }
         if (pago.compareTo(total) >= 0) return "PAGO";
         if (pago.compareTo(BigDecimal.ZERO) > 0) return "PARCIAL";
         return "PENDENTE";
